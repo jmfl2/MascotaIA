@@ -18,12 +18,14 @@ const trackArtist = document.getElementById('track-artist')!
 const root = document.documentElement
 let robotName = 'Mascota'
 let media: TabMediaView = null
+let lastTrack = ''
 
 /** Cuánto se ha acercado el ratón (0-1): con la isla abierta, la barra de la canción va a 60 fps. */
 let nearNow = 0
 api.onNear((near) => {
   nearNow = Math.min(1, Math.max(0, near))
   root.style.setProperty('--near', String(nearNow))
+  updateLively()
   // Al abrirse, que la barra pase a ir fluida al momento.
   if (nearNow > OPEN_NEAR) kickProgress()
 })
@@ -50,7 +52,29 @@ api.onPomodoro((view) => {
 })
 
 function setPlaying(playing: boolean): void {
+  // Al empezar a sonar (o reanudar), las barritas bailan un rato.
+  if (playing && !pill.classList.contains('is-playing')) liven()
   pill.classList.toggle('is-playing', playing)
+}
+
+// --- Barritas que bailan -----------------------------------------------------------------------
+// Una animación sin fin obliga a la tarjeta gráfica a pintar 60 veces por segundo
+// mientras suena música (medido: un 13 % de un núcleo contra un 2 % quietas).
+// Por eso bailan solo con el ratón cerca y un rato al empezar una canción; el
+// resto del tiempo se quedan quietas a distintas alturas.
+const LIVELY_MS = 6000
+let livelyUntil = 0
+let livelyTimer: number | undefined
+
+function updateLively(): void {
+  pill.classList.toggle('is-lively', nearNow > 0 || Date.now() < livelyUntil)
+}
+
+function liven(ms = LIVELY_MS): void {
+  livelyUntil = Date.now() + ms
+  updateLively()
+  window.clearTimeout(livelyTimer)
+  livelyTimer = window.setTimeout(updateLively, ms + 20)
 }
 
 // --- Batería (al lado de la isla) ----------------------------------------------------------
@@ -239,8 +263,11 @@ const timeNow = document.getElementById('time-now')!
 const timeTotal = document.getElementById('time-total')!
 /** A partir de aquí la isla se considera abierta (se ven los tiempos). */
 const OPEN_NEAR = 0.3
-/** En reposo (una rayita fina) basta con 4 veces por segundo. */
-const PROGRESS_REST_MS = 250
+/**
+ * En reposo (una rayita fina de 2 px que avanza menos de un píxel por segundo)
+ * basta con una vez por segundo: cada repintado despierta a la tarjeta gráfica.
+ */
+const PROGRESS_REST_MS = 1000
 let progressTimer: number | undefined
 let progressFrame: number | undefined
 let shownSecond = -1
@@ -338,8 +365,13 @@ api.onMedia((view) => {
     trackArtist.textContent = view.artist || view.app
     pill.title = view.app
     pill.classList.toggle('has-art', !!view.art)
-    if (view.art) art.src = view.art
-    else art.removeAttribute('src')
+    // La misma carátula llega con cada cambio de posición: no se vuelve a cargar.
+    if (view.art) {
+      if (art.getAttribute('src') !== view.art) art.src = view.art
+    } else art.removeAttribute('src')
+    const track = `${view.app}|${view.title}|${view.artist}`
+    if (track !== lastTrack && view.playing) liven()
+    lastTrack = track
     setPlaying(view.playing)
   } else {
     pill.removeAttribute('title')

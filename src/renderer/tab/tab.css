@@ -427,15 +427,20 @@ body {
   background: var(--eye);
   transform-origin: 50% 100%;
   transform: scaleY(0.35);
+  transition: transform 400ms ease;
 }
-.pill.is-playing .eq i {
+/* Sonando, quietas a distintas alturas; bailan solo con .is-lively (tab/main.ts). */
+.pill.is-playing .eq i { transform: scaleY(0.6); }
+.pill.is-playing .eq i:nth-child(2) { transform: scaleY(0.95); }
+.pill.is-playing .eq i:nth-child(3) { transform: scaleY(0.45); }
+.pill.is-playing.is-lively .eq i {
   animation: eq 900ms ease-in-out infinite;
 }
-.pill.is-playing .eq i:nth-child(2) {
+.pill.is-playing.is-lively .eq i:nth-child(2) {
   animation-duration: 700ms;
   animation-delay: -250ms;
 }
-.pill.is-playing .eq i:nth-child(3) {
+.pill.is-playing.is-lively .eq i:nth-child(3) {
   animation-duration: 1100ms;
   animation-delay: -500ms;
 }
@@ -450,9 +455,8 @@ body {
   .art {
     transition: none;
   }
-  .pill.is-playing .eq i {
+  .pill.is-playing.is-lively .eq i {
     animation: none;
-    transform: scaleY(0.7);
   }
 }
 

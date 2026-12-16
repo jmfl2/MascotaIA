@@ -261,8 +261,9 @@ function paintMedia(): void {
   $('p-track-title').textContent = m.title
   $('p-track-artist').textContent = [m.artist, m.app].filter(Boolean).join(' · ')
   const art = $<HTMLImageElement>('p-art')
-  if (m.art) art.src = m.art
-  else art.removeAttribute('src')
+  if (m.art) {
+    if (art.getAttribute('src') !== m.art) art.src = m.art
+  } else art.removeAttribute('src')
   $('p-progress').hidden = !m.timeline
   if (wasHidden && open) {
     numberRows()
