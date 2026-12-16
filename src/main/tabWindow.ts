@@ -13,9 +13,10 @@ import { IPC, type BubbleView, type PomodoroView, type TabInfo, type TabMediaVie
 import { loadPage, PRELOAD_PATH } from './paths'
 import { distanceToRect, nearness } from './tabGeometry'
 import { hardenWebContents, secureWebPreferences } from './security'
+import { getConfig } from './store'
 
-/** Ventana con margen para la sombra de la isla más grande (con un aviso dentro) y la cápsula de estado a su derecha. */
-export const TAB_SIZE = { width: 720, height: 260 }
+/** Ventana con margen para la sombra de la isla más grande (la isla grande o un aviso) y la cápsula de estado a su derecha. */
+export const TAB_SIZE = { width: 720, height: 500 }
 /** Píldora abierta (coincide con tab.css), relativa a la ventana. */
 const OPEN_PILL = { width: 208, height: 34 }
 /** Píldora abierta con música: carátula, título y controles (tab.css, .has-music). */
@@ -42,7 +43,12 @@ let peekUntil = 0
 let alert: BubbleView | null = null
 let alertSize = { width: 380, height: 90 }
 
-const openPill = () => (alert ? alertSize : volumeOpen ? VOLUME_PILL : media ? (media.timeline ? MUSIC_TIMELINE_PILL : MUSIC_PILL) : OPEN_PILL)
+/** Isla grande abierta y su tamaño (lo mide la página), o null. */
+let panel: { width: number; height: number } | null = null
+/** Se avisa cuando el ratón se acerca a la isla (para tener lista la isla grande). */
+let onApproach: (() => void) | null = null
+
+const openPill = () => (panel ?? (alert ? alertSize : volumeOpen ? VOLUME_PILL : media ? (media.timeline ? MUSIC_TIMELINE_PILL : MUSIC_PILL) : OPEN_PILL))
 
 export function getTabWindow(): BrowserWindow | null {
   return win && !win.isDestroyed() ? win : null
@@ -74,6 +80,7 @@ function poll(): void {
   // Al acercar el ratón, la isla se vuelve a poner encima de todo: otras
   // ventanas "siempre encima" pueden haberla tapado mientras tanto.
   if (near > 0 && lastNear <= 0) w.moveTop()
+  if (near > 0.5 && lastNear <= 0.5) onApproach?.()
   if (near !== lastNear) {
     lastNear = near
     w.webContents.send(IPC.tabNear, near)
@@ -127,6 +134,10 @@ export function createTabWindow(): BrowserWindow {
     win?.webContents.send(IPC.tabMedia, media)
     win?.webContents.send(IPC.tabAlert, alert)
     win?.webContents.send(IPC.tabStatus, status)
+  })
+  // Clic fuera de la isla grande: se cierra.
+  win.on('blur', () => {
+    if (panel) win?.webContents.send(IPC.tabPanelClose)
   })
   win.on('show', startPolling)
   win.on('hide', stopPolling)
@@ -193,7 +204,7 @@ export function tabShowing(): boolean {
 /** Canción que enseñar en la pestaña. `peek`: asomarse abierta un momento (canción nueva). */
 export function setTabMedia(view: TabMediaView, peek = false): void {
   media = view
-  if (peek && view) peekUntil = Date.now() + PEEK_MS
+  if (peek && view && !getConfig().doNotDisturb) peekUntil = Date.now() + PEEK_MS
   getTabWindow()?.webContents.send(IPC.tabMedia, view)
 }
 
@@ -222,4 +233,39 @@ export function setTabStatus(view: TabStatusView): void {
 export function sendTabPomodoro(view: PomodoroView): void {
   pomodoro = view
   getTabWindow()?.webContents.send(IPC.tabPomodoro, view)
+}
+
+/**
+ * La isla grande se abre (con el tamaño que mide la página) o se cierra.
+ * Abierta, la ventana acepta el foco: así se sabe cuándo se hace clic fuera
+ * (pierde el foco) y funciona la tecla Esc.
+ */
+export function setTabPanel(open: boolean, width?: number, height?: number): void {
+  const w = getTabWindow()
+  if (!w) return
+  if (!open) {
+    if (!panel) return
+    panel = null
+    if (w.isFocused()) w.blur()
+    w.setFocusable(false)
+    return
+  }
+  const wasOpen = !!panel
+  panel = {
+    width: Math.min(Math.max(Math.round(Number(width) || 440), 200), TAB_SIZE.width),
+    height: Math.min(Math.max(Math.round(Number(height) || 300), 60), TAB_SIZE.height)
+  }
+  if (!wasOpen) {
+    w.setFocusable(true)
+    w.moveTop()
+    w.focus()
+  }
+}
+
+export function tabPanelOpen(): boolean {
+  return !!panel
+}
+
+export function onTabApproach(cb: () => void): void {
+  onApproach = cb
 }

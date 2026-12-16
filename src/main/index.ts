@@ -39,6 +39,7 @@ import { denyAllPermissions, isFrom } from './security'
 import { startUiTheme } from './uiTheme'
 import { batteryReported, syncStatusIndicators } from './status'
 import { changeVolume, stopVolume } from './services/volume'
+import { registerPanel, stopPanel } from './panel'
 import { dropDone, dropIncoming, mascotVisible, needRobot, revealMascot, setMascotVisible, setRobotWithBar, showInitialTab } from './dock'
 import { createTabWindow, getTabWindow, setTabInfo, setTabVolumeOpen, showTabVolume, tabAlertResized } from './tabWindow'
 import { applySettingsPatch, getSettingsView, notifySettingsChanged, onSettingsChange } from './settings'
@@ -99,6 +100,7 @@ app.on('will-quit', () => {
   shutdownAi()
   stopMusic()
   stopVolume()
+  stopPanel()
   installOnQuit()
 })
 
@@ -223,6 +225,7 @@ function isInt(v: unknown, min: number, max: number): v is number {
 }
 
 function registerIpc(): void {
+  registerPanel()
   const robot = () => getRobotWindow()?.webContents
   const bar = () => getBarWindow()?.webContents
   const bubble = () => getBubbleWebContents()

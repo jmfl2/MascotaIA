@@ -89,7 +89,13 @@ const api: MascotaApi = {
       if (paths.length) ipcRenderer.send(IPC.tabDrop, paths)
     },
     mediaAction: (action) => ipcRenderer.send(IPC.tabMediaAction, action),
-    mediaSeek: (seconds) => ipcRenderer.send(IPC.tabMediaSeek, seconds)
+    mediaSeek: (seconds) => ipcRenderer.send(IPC.tabMediaSeek, seconds),
+    panelOpen: (open, width, height) => ipcRenderer.send(IPC.tabPanelOpen, { open, width, height }),
+    onPanelClose: (cb) => listen<void>(IPC.tabPanelClose, () => cb()),
+    panelState: () => ipcRenderer.invoke(IPC.tabPanelState),
+    panelOutputs: () => ipcRenderer.invoke(IPC.tabPanelOutputs),
+    panelBtDevices: () => ipcRenderer.invoke(IPC.tabPanelBtDevices),
+    panelAction: (action) => ipcRenderer.invoke(IPC.tabPanelAction, action)
   },
   settings: {
     get: () => ipcRenderer.invoke(IPC.settingsGet),

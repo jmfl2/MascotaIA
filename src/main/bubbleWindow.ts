@@ -13,9 +13,10 @@ import { IPC, type BubbleAction, type BubbleView } from '../shared/ipc'
 import { newId } from './services/jsonFile'
 import { loadPage, PRELOAD_PATH } from './paths'
 import { needRobot, robotAvailable } from './dock'
-import { setTabAlert, tabShowing, updateTabAlert } from './tabWindow'
+import { setTabAlert, tabPanelOpen, tabShowing, updateTabAlert } from './tabWindow'
 import { getRobotBounds, ROBOT_SIZE } from './robotWindow'
 import { hardenWebContents, secureWebPreferences } from './security'
+import { getConfig } from './store'
 
 /** Ancho fijo; el alto se ajusta al contenido. Incluye 14 px de margen para la sombra. */
 const WIDTH = 300
@@ -111,10 +112,15 @@ export function repositionBubble(): void {
 /** Muestra un bocadillo. Devuelve su id (o null si no se mostró). */
 export function showBubble(spec: BubbleSpec): string | null {
   if (active && PRIORITY[spec.kind] < PRIORITY[active.view.kind]) return null
+  const { doNotDisturb, sounds } = getConfig()
+  // No molestar: nada de charla ni de ofertas al copiar (los avisos que se piden sí salen).
+  // Tampoco se cierra la isla grande por algo así si está abierta.
+  if ((doNotDisturb || tabPanelOpen()) && (spec.kind === 'chatter' || spec.kind === 'clipboard')) return null
+  const chime = !!spec.chime && sounds && !doNotDisturb
 
   if (!robotAvailable()) {
     if (spec.notifyIfHidden && Notification.isSupported()) {
-      new Notification({ title: spec.title, body: spec.text ?? '', silent: !spec.chime }).show()
+      new Notification({ title: spec.title, body: spec.text ?? '', silent: !chime }).show()
     }
     return null
   }
@@ -130,7 +136,7 @@ export function showBubble(spec: BubbleSpec): string | null {
     actions: (spec.actions ?? []).map(({ id, label, primary }) => ({ id, label, primary })),
     timeoutMs: spec.timeoutMs === undefined ? 6000 : spec.timeoutMs,
     side: inIsland ? 'left' : chooseSide(),
-    chime: spec.chime
+    chime
   }
   const wasBubble = active && !active.inIsland
   active = { view, spec, inIsland }

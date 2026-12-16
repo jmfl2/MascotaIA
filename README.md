@@ -88,10 +88,16 @@ carpeta si no deseas mantenerlos.
 
 ## Uso
 
-Acerca el ratón a la isla del borde superior y haz clic, o pulsa
-`Ctrl+Espacio`, para abrir la barra de comandos. Si está activado *Bajar al
-abrir la barra* (en Ajustes → General), la mascota baja de la isla mientras la
-barra está abierta.
+Pulsa `Ctrl+Espacio` para abrir la barra de comandos. Si está activado *Bajar
+al abrir la barra* (en Ajustes → General), la mascota baja de la isla mientras
+la barra está abierta.
+
+Al hacer clic en la isla del borde superior, se despliega la **isla grande**:
+lo que suena, el volumen y por dónde sale el sonido, el brillo (en portátiles),
+Bluetooth, Wi‑Fi, los sonidos de la mascota, *No molestar* y accesos para
+buscar, hacer una captura, bloquear el PC y abrir los ajustes. Se cierra con un
+clic fuera o con `Esc`. Con *No molestar*, la mascota no habla sola, no ofrece
+nada al copiar texto y no suena.
 
 Sin prefijo, el texto se busca en Google y se sugieren las aplicaciones, los
 atajos y las acciones que coinciden. Con un prefijo seguido de un espacio se usa

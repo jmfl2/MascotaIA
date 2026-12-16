@@ -58,6 +58,10 @@ export interface Config {
   accent: string | null
   /** Última terminal usada desde la barra ("wt", "cmd"...), para ofrecerla la primera. */
   lastTerminal: string | null
+  /** Sonidos de la mascota: los avisos suenan (isla grande → Sonidos). */
+  sounds: boolean
+  /** No molestar: no habla sola, no ofrece nada al copiar, no se asoma con la música y no suena. */
+  doNotDisturb: boolean
   /** Última felicitación dada ("navidad-2026"), para no repetirla. */
   lastSeasonGreeting: string | null
 }
@@ -87,7 +91,9 @@ const DEFAULTS: Config = {
   lastTerminal: null,
   theme: 'system',
   accent: null,
-  routines: []
+  routines: [],
+  sounds: true,
+  doNotDisturb: false
 }
 
 let cache: Config | null = null
@@ -113,6 +119,8 @@ function validate(raw: unknown): Config {
   if (typeof r.autoUpdate === 'boolean') cfg.autoUpdate = r.autoUpdate
   if (r.claudeOpenIn === 'web' || r.claudeOpenIn === 'app') cfg.claudeOpenIn = r.claudeOpenIn
   if (typeof r.seasonal === 'boolean') cfg.seasonal = r.seasonal
+  if (typeof r.sounds === 'boolean') cfg.sounds = r.sounds
+  if (typeof r.doNotDisturb === 'boolean') cfg.doNotDisturb = r.doNotDisturb
   if (typeof r.lastSeasonGreeting === 'string' && r.lastSeasonGreeting.length < 40) cfg.lastSeasonGreeting = r.lastSeasonGreeting
   if (UI_THEMES.some((th) => th.id === r.theme)) cfg.theme = r.theme as UiTheme
   cfg.accent = validColor(r.accent)

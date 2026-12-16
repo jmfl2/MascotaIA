@@ -43,6 +43,34 @@ export type BatteryReport = { level: number; charging: boolean }
 
 export type MediaAction = 'toggle' | 'next' | 'prev'
 
+// --- Isla grande (al hacer clic en la isla) --------------------------------------------
+
+/** Lo que enseña la isla grande. null en una parte = el PC no tiene eso (no se enseña). */
+export interface PanelState {
+  volume: TabVolumeView | null
+  brightness: number | null
+  bluetooth: { on: boolean; device: string | null } | null
+  wifi: { on: boolean; network: string | null } | null
+  /** Salida de sonido en uso ("Altavoces (Realtek(R) Audio)"). */
+  output: string | null
+  /** Sonidos de la mascota (los avisos suenan). */
+  sounds: boolean
+  /** No molestar: la mascota no habla sola, no ofrece nada al copiar y no suena. */
+  doNotDisturb: boolean
+}
+
+export type PanelOutput = { id: string; name: string; active: boolean }
+export type PanelBtDevice = { name: string; connected: boolean }
+
+export type PanelAction =
+  | { kind: 'brightness'; level: number }
+  | { kind: 'bluetooth'; on: boolean }
+  | { kind: 'wifi'; on: boolean }
+  | { kind: 'output'; id: string }
+  | { kind: 'sounds'; on: boolean }
+  | { kind: 'dnd'; on: boolean }
+  | { kind: 'search' | 'screenshot' | 'lock' | 'settings' | 'bt-settings' | 'sound-settings' }
+
 /** Lo que enseña la pestaña al acercarse. */
 export interface TabInfo {
   name: string
@@ -190,6 +218,12 @@ export const IPC = {
   tabDrop: 'tab:drop',
   tabMediaAction: 'tab:media-action',
   tabMediaSeek: 'tab:media-seek',
+  tabPanelOpen: 'tab:panel-open',
+  tabPanelClose: 'tab:panel-close',
+  tabPanelState: 'tab:panel-state',
+  tabPanelOutputs: 'tab:panel-outputs',
+  tabPanelBtDevices: 'tab:panel-bt-devices',
+  tabPanelAction: 'tab:panel-action',
   // Ajustes
   settingsGet: 'settings:get',
   settingsUpdate: 'settings:update',
@@ -293,6 +327,15 @@ export interface MascotaApi {
     mediaAction(action: MediaAction): void
     /** Saltar a ese segundo de la canción. */
     mediaSeek(seconds: number): void
+    /** La isla grande se abre (con su tamaño) o se cierra. */
+    panelOpen(open: boolean, width?: number, height?: number): void
+    /** Cerrar la isla grande (se hizo clic fuera). */
+    onPanelClose(cb: () => void): Unsubscribe
+    panelState(): Promise<PanelState | null>
+    panelOutputs(): Promise<PanelOutput[]>
+    panelBtDevices(): Promise<PanelBtDevice[]>
+    /** Cambia algo; devuelve cómo queda todo (o null si falló). */
+    panelAction(action: PanelAction): Promise<PanelState | null>
   }
   settings: {
     get(): Promise<SettingsView | null>

@@ -1,6 +1,7 @@
 import { t } from '../../shared/i18n'
 import type { BatteryReport, BubbleView, MediaAction, TabMediaView, TabStatusView, TabVolumeView } from '../../shared/ipc'
 import { localizeDocument } from '../shared/i18nDom'
+import { closePanel, initPanel, isPanelOpen, openPanel, panelMediaChanged, panelProgress, panelVolume } from './panel'
 import './tab.css'
 
 localizeDocument()
@@ -178,7 +179,8 @@ function setVolumeFrom(clientX: number): void {
   sendVolume()
 }
 
-api.onVolume(showVolume)
+// Con la isla grande abierta, el volumen se ve en su barra (no en la pequeña).
+api.onVolume((view) => (isPanelOpen() ? panelVolume(view) : showVolume(view)))
 // Tocar la barra no abre la barra de comandos.
 volumeEl.addEventListener('click', (e) => e.stopPropagation())
 volumeEl.addEventListener('pointerenter', () => {
@@ -269,6 +271,7 @@ function paintProgress(): void {
   const tl = media?.timeline
   if (!tl) return
   const pos = currentPosition()
+  if (isPanelOpen()) panelProgress(pos / tl.duration, clock(pos), clock(tl.duration))
   barFill.style.transform = `scaleX(${(pos / tl.duration).toFixed(4)})`
   const second = Math.floor(pos)
   if (second === shownSecond) return
@@ -292,7 +295,7 @@ function tickProgress(): void {
   progressFrame = undefined
   paintProgress()
   if (!media?.timeline || !media.playing) return
-  if (nearNow > OPEN_NEAR) progressFrame = requestAnimationFrame(tickProgress)
+  if (nearNow > OPEN_NEAR || isPanelOpen()) progressFrame = requestAnimationFrame(tickProgress)
   else progressTimer = window.setTimeout(tickProgress, PROGRESS_REST_MS)
 }
 
@@ -311,17 +314,21 @@ function syncProgress(): void {
 bar.addEventListener('click', (e) => {
   // No abre la barra de comandos: solo salta.
   e.stopPropagation()
+  const rect = bar.getBoundingClientRect()
+  seekTo(Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width)))
+})
+
+/** Salta a esa fracción de la canción (0-1). */
+function seekTo(fraction: number): void {
   const tl = media?.timeline
   if (!tl?.canSeek) return
-  const rect = bar.getBoundingClientRect()
-  const fraction = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width))
   const seconds = fraction * tl.duration
   // Respuesta inmediata; la posición real llega en un momento.
   media = { ...media!, timeline: { ...tl, position: seconds, at: Date.now() } }
   shownSecond = -1
   kickProgress()
   api.mediaSeek(seconds)
-})
+}
 
 api.onMedia((view) => {
   media = view
@@ -339,6 +346,7 @@ api.onMedia((view) => {
   }
   syncProgress()
   updateLabel()
+  panelMediaChanged()
 })
 
 // Controles de la música: no abren la barra.
@@ -346,18 +354,21 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('.ctl')) {
   button.addEventListener('click', (e) => {
     e.stopPropagation()
     if (e.button !== 0) return
-    const action = button.dataset.action as MediaAction
-    // Respuesta inmediata; el estado real llega en menos de un segundo.
-    if (action === 'toggle' && media) {
-      const playing = !pill.classList.contains('is-playing')
-      setPlaying(playing)
-      // La barra se para (o sigue) justo donde está, sin esperar a Windows.
-      const tl = media.timeline
-      media = { ...media, playing, ...(tl ? { timeline: { ...tl, position: currentPosition(), at: Date.now() } } : {}) }
-      kickProgress()
-    }
-    api.mediaAction(action)
+    mediaButton(button.dataset.action as MediaAction)
   })
+}
+
+function mediaButton(action: MediaAction): void {
+  // Respuesta inmediata; el estado real llega en menos de un segundo.
+  if (action === 'toggle' && media) {
+    const playing = !pill.classList.contains('is-playing')
+    setPlaying(playing)
+    // La barra se para (o sigue) justo donde está, sin esperar a Windows.
+    const tl = media.timeline
+    media = { ...media, playing, ...(tl ? { timeline: { ...tl, position: currentPosition(), at: Date.now() } } : {}) }
+    kickProgress()
+  }
+  api.mediaAction(action)
 }
 
 // Arrastrar archivos: al pasar por encima, el robot baja a recogerlos; también se pueden soltar aquí.
@@ -479,6 +490,8 @@ function chime(): void {
 api.onAlert((view) => {
   pauseCountdown()
   window.clearTimeout(hideTimer)
+  // Un aviso nuevo cierra la isla grande (se enseña en su sitio de siempre).
+  if (view && isPanelOpen()) closePanel()
   alert = view
   if (!view) {
     // Primero se desvanece el contenido y luego la isla vuelve a su tamaño.
@@ -528,9 +541,29 @@ api.onAlertUpdate((patch) => {
   fitAlert()
 })
 
-// Solo el botón principal: el derecho abre el menú.
+// --- Isla grande ---------------------------------------------------------------------------
+initPanel({
+  pill,
+  robotName: () => robotName,
+  shortcut: () => shortcutEl.textContent ?? '',
+  battery: () => battery,
+  media: () => media,
+  mediaButton,
+  mediaSeek: seekTo,
+  beforeOpen: () => {
+    if (pill.classList.contains('has-volume')) {
+      window.clearTimeout(volHideTimer)
+      hideVolume()
+    }
+  }
+})
+
+// Clic (solo el botón principal; el derecho abre el menú): se despliega la isla grande.
+// La barra de comandos se abre con su atajo o con "Buscar…" dentro de la isla grande.
 pill.addEventListener('click', (e) => {
-  if (e.button === 0 && !pill.classList.contains('has-alert')) api.click()
+  if (e.button !== 0 || pill.classList.contains('has-alert') || isPanelOpen()) return
+  openPanel()
+  kickProgress()
 })
 window.addEventListener('contextmenu', (e) => {
   e.preventDefault()
