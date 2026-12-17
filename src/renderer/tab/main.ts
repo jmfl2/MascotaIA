@@ -1,7 +1,7 @@
 import { t } from '../../shared/i18n'
 import type { BatteryReport, BubbleView, MediaAction, TabMediaView, TabStatusView, TabVolumeView } from '../../shared/ipc'
 import { localizeDocument } from '../shared/i18nDom'
-import { closePanel, initPanel, isPanelOpen, openPanel, panelMediaChanged, panelProgress, panelVolume } from './panel'
+import { closePanel, initPanel, isPanelOpen, openPanel, panelMediaChanged, panelProgress, panelVolume, prefetchPanel } from './panel'
 import './tab.css'
 
 localizeDocument()
@@ -26,6 +26,8 @@ api.onNear((near) => {
   nearNow = Math.min(1, Math.max(0, near))
   root.style.setProperty('--near', String(nearNow))
   updateLively()
+  // Ratón acercándose: que la isla grande tenga ya sus datos al hacer clic.
+  if (nearNow >= 0.3) prefetchPanel()
   // Al abrirse, que la barra pase a ir fluida al momento.
   if (nearNow > OPEN_NEAR) kickProgress()
 })

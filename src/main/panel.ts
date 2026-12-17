@@ -21,10 +21,10 @@ import { getTabWindow, onTabApproach, setTabPanel } from './tabWindow'
 let pc: PcState | null = null
 let pcAt = 0
 let reading: Promise<PcState | null> | null = null
-/** Leído hace menos de esto: vale tal cual. */
-const FRESH_MS = 1500
+/** Leído hace menos de esto: vale tal cual (se lee al acercar el ratón, justo antes del clic). */
+const FRESH_MS = 5000
 /** Al acercar el ratón se vuelve a leer si tiene más de esto. */
-const PREFETCH_MS = 10_000
+const PREFETCH_MS = 4000
 
 function readPc(): Promise<PcState | null> {
   reading ??= getPcState()

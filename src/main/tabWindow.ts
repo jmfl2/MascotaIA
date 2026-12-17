@@ -27,9 +27,12 @@ const VOLUME_PILL = { width: 300, height: 44 }
 const MUSIC_TIMELINE_PILL = { width: 320, height: 76 }
 /** Al cambiar de canción, la píldora se asoma abierta este rato. */
 const PEEK_MS = 3500
-/** Cada cuánto se mira el cursor: más despacio si está lejos. */
+/**
+ * Cada cuánto se mira el cursor: más despacio si está lejos. Con 120 ms la isla
+ * tardaba en reaccionar al acercarse; leer el cursor cuesta casi nada.
+ */
 const POLL_NEAR_MS = 16
-const POLL_FAR_MS = 120
+const POLL_FAR_MS = 50
 
 let win: BrowserWindow | null = null
 let pollTimer: NodeJS.Timeout | null = null

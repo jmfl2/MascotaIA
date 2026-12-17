@@ -110,8 +110,8 @@ export function closePanel(): void {
     closeTimer = window.setTimeout(() => {
       deps.pill.classList.remove('is-closing')
       panelEl.hidden = true
-    }, 520)
-  }, 110)
+    }, 440)
+  }, 90)
 }
 
 api.onPanelClose(closePanel)
@@ -544,6 +544,22 @@ async function loadOutputs(): Promise<void> {
       })
     )
   )
+}
+
+/** Cuándo se pidieron los datos por última vez (al acercar el ratón). */
+let prefetchedAt = 0
+const PREFETCH_EVERY_MS = 4000
+
+/**
+ * Al acercar el ratón se piden los datos del PC: así, al hacer clic, la isla
+ * grande se abre ya completa (sin crecer de golpe cuando llegan).
+ */
+export function prefetchPanel(): void {
+  if (open || Date.now() - prefetchedAt < PREFETCH_EVERY_MS) return
+  prefetchedAt = Date.now()
+  void api.panelState().then((s) => {
+    if (s && !open) state = s
+  })
 }
 
 export function initPanel(d: PanelDeps): void {
