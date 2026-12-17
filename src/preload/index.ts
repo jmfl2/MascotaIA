@@ -95,6 +95,9 @@ const api: MascotaApi = {
     panelState: () => ipcRenderer.invoke(IPC.tabPanelState),
     panelOutputs: () => ipcRenderer.invoke(IPC.tabPanelOutputs),
     panelBtDevices: () => ipcRenderer.invoke(IPC.tabPanelBtDevices),
+    panelMixer: () => ipcRenderer.invoke(IPC.tabPanelMixer),
+    panelPeaks: () => ipcRenderer.invoke(IPC.tabPanelPeaks),
+    panelClips: () => ipcRenderer.invoke(IPC.tabPanelClips),
     panelAction: (action) => ipcRenderer.invoke(IPC.tabPanelAction, action)
   },
   settings: {

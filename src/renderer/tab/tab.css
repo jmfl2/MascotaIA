@@ -1062,3 +1062,92 @@ button.p-ico:active { transform: scale(0.86); }
 @media (prefers-reduced-motion: reduce) {
   .pill.has-panel, .pill.is-closing, .p-page, .prow, .panel.is-shown .p-page.is-active > .prow { transition: opacity 150ms ease; }
 }
+
+/* --- Mezclador y portapapeles (páginas de la isla grande) -------------------------------- */
+.p-round {
+  all: unset;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.1);
+  transition: background 120ms ease, transform 250ms var(--spring);
+}
+.p-round:hover { background: rgba(255, 255, 255, 0.18); }
+.p-round:active { transform: scale(0.9); }
+.p-round svg { width: 17px; height: 17px; fill: none; stroke: #f4f5f7; stroke-width: 1.8; stroke-linecap: round; }
+.p-acts .p-act[data-go] { flex: 1; }
+
+.p-mixrow { display: flex; align-items: center; gap: 12px; }
+.p-master { padding-bottom: 12px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
+.p-mixlist { display: flex; flex-direction: column; gap: 12px; max-height: 300px; overflow-y: auto; }
+.p-mixlist::-webkit-scrollbar { width: 0; }
+.p-mixcol { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.p-mixcol b { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12.5px; font-weight: 600; }
+.p-mixcol b span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.p-live { flex: none; font-size: 10px; font-weight: 600; color: var(--accent); }
+.p-mixrow:not(.is-live) .p-live, .p-mixrow.is-muted .p-live { display: none; }
+.p-track[role='slider'].p-thin { flex: none; height: 22px; border-radius: 11px; }
+.p-track[role='slider'].p-thin.is-dragging { height: 24px; }
+.p-thin .p-pct { font-size: 10.5px; right: 9px; }
+/* Lo que suena ahora: una franja del color de acento dentro de la barra. */
+.p-meter {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--accent) 75%, #fff);
+  transform-origin: left center;
+  transform: scaleX(calc(var(--v, 0) * var(--m, 0)));
+  transition: transform 140ms linear;
+  z-index: 1;
+}
+.p-thin .p-pct { z-index: 2; }
+.p-appico {
+  all: unset;
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  background: var(--c, #3a3d46);
+  color: #fff;
+  font-size: 16px;
+  font-weight: 750;
+  transition: transform 250ms var(--spring), filter 200ms ease;
+}
+button.p-appico:active { transform: scale(0.9); }
+.p-appico.is-sys { background: rgba(255, 255, 255, 0.12); }
+.p-appico.has-icon { background: rgba(255, 255, 255, 0.08); }
+.p-appico img { width: 26px; height: 26px; object-fit: contain; }
+.p-appico svg { width: 19px; height: 19px; fill: none; stroke: #f4f5f7; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.p-appico .vol-speaker { fill: #f4f5f7; }
+.p-mutex {
+  position: absolute;
+  inset: 0;
+  border-radius: 11px;
+  background: rgba(12, 12, 16, 0.6) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 9.5h3.5L12 5.5v13l-4.5-4H4z' fill='white'/%3E%3Cpath d='M15.5 9.5l5 5M20.5 9.5l-5 5' stroke='white' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") center / 20px no-repeat;
+  opacity: 0;
+  transition: opacity 180ms ease;
+}
+.p-mixrow.is-muted .p-mutex { opacity: 1; }
+.p-mixrow.is-muted .p-appico { filter: grayscale(1); }
+.p-mixrow.is-muted .p-fill { background: rgba(255, 255, 255, 0.35); }
+.p-mixrow.is-muted .p-meter { opacity: 0; }
+
+/* Portapapeles */
+.p-clip { align-items: flex-start; }
+.p-clip span {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+.p-clip small { margin-top: 2px; }
+.p-clip.is-copied { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+.p-note { font-size: 11px; color: rgba(244, 245, 247, 0.4); margin-left: 2px; }

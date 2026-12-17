@@ -9,7 +9,7 @@
  * dice el PC; si algo falla, el botón vuelve como estaba y tiembla.
  */
 import { t } from '../../shared/i18n'
-import type { BatteryReport, MediaAction, PanelAction, PanelBtDevice, PanelOutput, PanelState, TabMediaView, TabVolumeView } from '../../shared/ipc'
+import type { BatteryReport, MediaAction, PanelAction, PanelBtDevice, PanelClip, PanelMixerApp, PanelOutput, PanelState, TabMediaView, TabVolumeView } from '../../shared/ipc'
 
 export interface PanelDeps {
   pill: HTMLElement
@@ -37,7 +37,7 @@ const SEND_MS = { volume: 40, brightness: 120 }
 
 const panelEl = $('panel')
 const pages = Array.from(panelEl.querySelectorAll<HTMLElement>('.p-page'))
-const ORDER = ['main', 'bt', 'out']
+const ORDER = ['main', 'bt', 'mix', 'out', 'clip']
 
 let deps: PanelDeps
 let open = false
@@ -101,6 +101,7 @@ export function closePanel(): void {
   if (!open) return
   open = false
   window.clearInterval(clockTimer)
+  stopMixer()
   panelEl.classList.remove('is-shown')
   api.panelOpen(false)
   // Primero se van las filas y luego la isla se encoge con el muelle.
@@ -139,7 +140,12 @@ function goTo(name: string, instant = false): void {
       p.style.transition = ''
     }
   }
+  // "Atrás" en la salida de sonido vuelve a donde se vino (principal o mezclador).
+  if (name === 'out') panelEl.querySelector<HTMLElement>('[data-page=out] .p-back')!.dataset.go = page === 'mix' ? 'mix' : 'main'
+  if (page === 'mix' && name !== 'out') stopMixer()
   page = name
+  if (name === 'mix') startMixer()
+  if (name === 'clip') void loadClips()
   if (name === 'bt') void loadBtDevices()
   if (name === 'out') void loadOutputs()
   numberRows()
@@ -181,6 +187,7 @@ function paintVolume(): void {
   panelEl.classList.toggle('is-muted', volume.muted)
   panelEl.classList.toggle('vol-low', volume.level < 50)
   setSlider(volTrack, volume.level, volume.muted ? t('Silencio', 'Muted') : undefined)
+  setSlider(masterTrack, volume.level, volume.muted ? t('Silencio', 'Muted') : undefined)
 }
 
 /** Lo que dice el PC (al abrir o tras un cambio). */
@@ -198,11 +205,12 @@ function render(): void {
   const s = state
   if (s?.volume && !volDragging) volume = s.volume
   paintVolume()
-  const chip = $('p-out-chip')
-  chip.hidden = !s?.output
-  if (s?.output) {
-    chip.textContent = `${shortDeviceName(s.output)} ›`
-    chip.title = s.output
+  for (const chip of [$('p-out-chip'), $('p-mix-out')]) {
+    chip.hidden = !s?.output
+    if (s?.output) {
+      chip.textContent = `${shortDeviceName(s.output)} ›`
+      chip.title = s.output
+    }
   }
 
   const briRow = $('p-bri-row')
@@ -295,6 +303,7 @@ $('p-bar').addEventListener('click', (e) => {
 // --- Deslizadores --------------------------------------------------------------------------
 
 const volTrack = $('p-vol')
+const masterTrack = $('p-mix-master')
 const briTrack = $('p-bri')
 
 /** Manda como mucho cada `ms` (y siempre el último valor). */
@@ -352,6 +361,16 @@ function dragSlider(track: HTMLElement, onLevel: (level: number) => void, onDrag
 
 dragSlider(
   volTrack,
+  (level) => {
+    volume = { level, muted: false }
+    paintVolume()
+    sendVolume(level)
+  },
+  (on) => (volDragging = on)
+)
+// La barra "Todo el PC" del mezclador es el mismo volumen.
+dragSlider(
+  masterTrack,
   (level) => {
     volume = { level, muted: false }
     paintVolume()
@@ -561,6 +580,202 @@ export function prefetchPanel(): void {
     if (s && !open) state = s
   })
 }
+
+// --- Mezclador -----------------------------------------------------------------------------
+// Con la página abierta: la lista de apps cada 2 s (por si se abre o cierra alguna)
+// y lo que suena en cada una unas 7 veces por segundo (las franjas de color).
+
+const mixList = $('p-mix-list')
+const MIX_LIST_MS = 2000
+const MIX_PEAKS_MS = 140
+let mixing = false
+let mixListTimer: number | undefined
+let mixPeaksTimer: number | undefined
+const mixRows = new Map<string, { row: HTMLElement; track: HTMLElement; app: PanelMixerApp; dragging: boolean; send: (v: number) => void }>()
+
+/** Color fijo para la inicial de una app sin icono. */
+function appColor(name: string): string {
+  let h = 0
+  for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) % 360
+  return `hsl(${h} 55% 42%)`
+}
+
+function paintApp(entry: { row: HTMLElement; track: HTMLElement; app: PanelMixerApp; dragging: boolean }): void {
+  const { row, track, app } = entry
+  row.classList.toggle('is-muted', app.muted)
+  if (!entry.dragging) setSlider(track, app.volume)
+  const ico = row.querySelector<HTMLElement>('.p-appico')!
+  if (app.icon && !ico.querySelector('img')) {
+    const img = document.createElement('img')
+    img.alt = ''
+    img.draggable = false
+    img.src = app.icon
+    ico.replaceChildren(img, Object.assign(document.createElement('span'), { className: 'p-mutex' }))
+    ico.classList.add('has-icon')
+    ico.style.removeProperty('--c')
+  }
+}
+
+function mixRow(app: PanelMixerApp): HTMLElement {
+  const name = app.name ?? t('Sonidos del sistema', 'System sounds')
+  const row = document.createElement('div')
+  row.className = 'p-mixrow'
+  const ico = document.createElement('button')
+  ico.type = 'button'
+  ico.className = app.key === 'sys' ? 'p-appico is-sys' : 'p-appico'
+  ico.title = t('Silenciar o quitar el silencio', 'Mute or unmute')
+  if (app.key === 'sys') {
+    // Icono fijo de este archivo (nada de lo que llega del PC entra como HTML).
+    ico.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 17h5l-1.4-1.4A2 2 0 0 1 18 14.2V11a6 6 0 0 0-4-5.7V5a2 2 0 1 0-4 0v.3A6 6 0 0 0 6 11v3.2a2 2 0 0 1-.6 1.4L4 17h5m6 0v1a3 3 0 1 1-6 0v-1m6 0H9"/></svg>'
+  } else {
+    ico.textContent = (name.trim()[0] ?? '?').toUpperCase()
+    ico.style.setProperty('--c', appColor(name))
+  }
+  ico.append(Object.assign(document.createElement('span'), { className: 'p-mutex' }))
+  const col = document.createElement('div')
+  col.className = 'p-mixcol'
+  const title = document.createElement('b')
+  title.append(Object.assign(document.createElement('span'), { textContent: name }), Object.assign(document.createElement('small'), { className: 'p-live', textContent: t('sonando', 'playing') }))
+  const track = document.createElement('div')
+  track.className = 'p-track p-thin'
+  track.setAttribute('role', 'slider')
+  track.setAttribute('aria-label', t(`Volumen de ${name}`, `${name} volume`))
+  track.append(...['p-meter', 'p-fill', 'p-pct'].map((c) => Object.assign(document.createElement('span'), { className: c })))
+  col.append(title, track)
+  row.append(ico, col)
+
+  const entry = { row, track, app, dragging: false, send: throttled(60, (v: number) => void api.panelAction({ kind: 'app-volume', key: entry.app.key, level: v })) }
+  dragSlider(
+    track,
+    (level) => {
+      entry.app = { ...entry.app, volume: level, muted: false }
+      paintApp(entry)
+      entry.send(level)
+    },
+    (on) => (entry.dragging = on)
+  )
+  ico.addEventListener('click', async () => {
+    const muted = !entry.app.muted
+    entry.app = { ...entry.app, muted }
+    paintApp(entry)
+    if (!(await api.panelAction({ kind: 'app-mute', key: entry.app.key, on: muted }))) {
+      entry.app = { ...entry.app, muted: !muted }
+      paintApp(entry)
+    }
+  })
+  mixRows.set(app.key, entry)
+  paintApp(entry)
+  return row
+}
+
+async function loadMixer(): Promise<void> {
+  const apps = await api.panelMixer()
+  if (!mixing) return
+  const keys = new Set(apps.map((a) => a.key))
+  for (const [key, entry] of mixRows) {
+    if (!keys.has(key)) {
+      entry.row.remove()
+      mixRows.delete(key)
+    }
+  }
+  if (!apps.length) {
+    if (!mixList.querySelector('.p-empty')) mixList.replaceChildren(note(t('Ahora no hay apps con sonido.', 'No apps with sound right now.')))
+  } else {
+    mixList.querySelector('.p-empty')?.remove()
+    // En el orden que llega (las que suenan, primero), sin rehacer las que ya estaban.
+    apps.forEach((app, i) => {
+      let entry = mixRows.get(app.key)
+      if (!entry) mixRow(app)
+      entry = mixRows.get(app.key)!
+      if (!entry.dragging) entry.app = { ...app, icon: app.icon ?? entry.app.icon }
+      paintApp(entry)
+      if (mixList.children[i] !== entry.row) mixList.insertBefore(entry.row, mixList.children[i] ?? null)
+    })
+  }
+  numberRows()
+  requestAnimationFrame(fit)
+}
+
+async function tickPeaks(): Promise<void> {
+  const peaks = await api.panelPeaks()
+  if (!mixing) return
+  for (const entry of mixRows.values()) {
+    const peak = Math.max(0, ...entry.app.key.split(',').map((k) => peaks[k] ?? 0))
+    // La raíz hace que lo flojo también se vea moverse.
+    entry.track.style.setProperty('--m', Math.sqrt(peak / 100).toFixed(2))
+    entry.row.classList.toggle('is-live', peak > 1)
+  }
+  mixPeaksTimer = window.setTimeout(() => void tickPeaks(), MIX_PEAKS_MS)
+}
+
+function startMixer(): void {
+  if (mixing) return
+  mixing = true
+  if (!mixRows.size) mixList.replaceChildren(note(t('Buscando…', 'Looking…')))
+  const loop = async () => {
+    await loadMixer()
+    if (mixing) mixListTimer = window.setTimeout(() => void loop(), MIX_LIST_MS)
+  }
+  void loop()
+  void tickPeaks()
+}
+
+function stopMixer(): void {
+  mixing = false
+  window.clearTimeout(mixListTimer)
+  window.clearTimeout(mixPeaksTimer)
+  for (const entry of mixRows.values()) entry.track.style.setProperty('--m', '0')
+}
+
+// --- Portapapeles --------------------------------------------------------------------------
+
+/** "ahora", "hace 5 min", "hace 2 h". */
+export function ago(at: number, now = Date.now()): string {
+  const min = Math.floor((now - at) / 60_000)
+  if (min < 1) return t('ahora', 'now')
+  if (min < 60) return t(`hace ${min} min`, `${min} min ago`)
+  const h = Math.floor(min / 60)
+  return t(`hace ${h} h`, `${h} h ago`)
+}
+
+async function loadClips(): Promise<void> {
+  const list = $('p-clip-list')
+  const { enabled, clips } = await api.panelClips()
+  if (page !== 'clip') return
+  $('p-clip-clear').hidden = !clips.length
+  if (!enabled) {
+    fillList(list, [note(t('Activa el portapapeles inteligente en Ajustes para ver aquí lo que copias.', 'Turn on the smart clipboard in Settings to see what you copy here.'))])
+    return
+  }
+  if (!clips.length) {
+    fillList(list, [note(t('Todavía no has copiado nada.', "You haven't copied anything yet."))])
+    return
+  }
+  fillList(list, clips.map(clipItem))
+}
+
+function clipItem(clip: PanelClip): HTMLButtonElement {
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.className = 'p-item p-clip'
+  button.title = t('Copiar otra vez', 'Copy again')
+  const text = document.createElement('span')
+  text.textContent = clip.text.replace(/\s+/g, ' ').trim().slice(0, 300)
+  const when = document.createElement('small')
+  when.textContent = ago(clip.at)
+  button.append(text, when)
+  button.addEventListener('click', () => {
+    button.classList.add('is-copied')
+    when.textContent = t('Copiado', 'Copied')
+    void api.panelAction({ kind: 'clip-copy', id: clip.id })
+  })
+  return button
+}
+
+$('p-clip-clear').addEventListener('click', async () => {
+  await api.panelAction({ kind: 'clip-clear' })
+  void loadClips()
+})
 
 export function initPanel(d: PanelDeps): void {
   deps = d

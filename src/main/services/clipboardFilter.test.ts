@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { shouldOffer, translateTarget, type OfferDecision } from './clipboardFilter'
+import { safeForHistory, shouldOffer, translateTarget, type OfferDecision } from './clipboardFilter'
 
 const kind = (d: OfferDecision) => (d.offer ? d.kind : null)
 
@@ -55,5 +55,23 @@ describe('portapapeles: idioma de destino', () => {
     expect(translateTarget('la casa de mi madre')).toBe('en')
     expect(translateTarget('Where is the station?')).toBe('es')
     expect(translateTarget('Guten Morgen')).toBe('es')
+  })
+})
+
+describe('portapapeles: qué se guarda en el historial', () => {
+  it('guarda texto normal, enlaces y frases', () => {
+    expect(safeForHistory('Hola, ¿quedamos mañana?')).toBe(true)
+    expect(safeForHistory('https://example.com/receta')).toBe(true)
+    expect(safeForHistory('reunión')).toBe(true)
+  })
+
+  it('no guarda claves, contraseñas, códigos ni IBAN', () => {
+    expect(safeForHistory('sk-proj-abcdefghijklmnopqrstuvwx')).toBe(false)
+    expect(safeForHistory('Tr0ub4dor&3x!')).toBe(false)
+    expect(safeForHistory('483 920')).toBe(false)
+    expect(safeForHistory('4111 1111 1111 1111')).toBe(false)
+    expect(safeForHistory('ES91 2100 0418 4502 0005 1332')).toBe(false)
+    expect(safeForHistory('password: superSecreta123')).toBe(false)
+    expect(safeForHistory('   ')).toBe(false)
   })
 })

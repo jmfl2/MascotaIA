@@ -96,7 +96,15 @@ Al hacer clic en la isla del borde superior, se despliega la **isla grande**:
 lo que suena, el volumen y por dónde sale el sonido, el brillo (en portátiles),
 Bluetooth, Wi‑Fi, los sonidos de la mascota, *No molestar* y accesos para
 buscar, hacer una captura, bloquear el PC y abrir los ajustes. Se cierra con un
-clic fuera o con `Esc`. Con *No molestar*, la mascota no habla sola, no ofrece
+clic fuera o con `Esc`.
+
+- **Mezclador:** el botón junto al volumen enseña una barra por cada app que
+  suena (con una franja que se mueve con lo que suena). Tocar su icono la
+  silencia.
+- **Portapapeles:** lo último que has copiado (12 textos). Un clic lo vuelve a
+  copiar. Solo en memoria mientras Mascota está abierta, nunca en el disco, y
+  sin contraseñas, claves ni códigos. Necesita el portapapeles inteligente
+  activado. Con *No molestar*, la mascota no habla sola, no ofrece
 nada al copiar texto y no suena.
 
 Sin prefijo, el texto se busca en Google y se sugieren las aplicaciones, los

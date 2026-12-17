@@ -15,6 +15,7 @@ import { robotMood } from './robotMood'
 import { sendPomodoro } from './robotWindow'
 import { sendTabPomodoro } from './tabWindow'
 import { translateTarget, type OfferDecision } from './services/clipboardFilter'
+import { clearClips } from './clipHistory'
 import { clipboardWatcher } from './services/clipboardWatcher'
 import { notesService } from './services/notes'
 import { pomodoroService } from './services/pomodoro'
@@ -255,6 +256,8 @@ export function isClipboardEnabled(): boolean {
 
 export function setClipboardEnabled(enabled: boolean): void {
   setConfig({ clipboardEnabled: enabled })
+  // Apagado, el historial de la isla grande se olvida.
+  if (!enabled) clearClips()
   refreshClipboardWatcher()
 }
 

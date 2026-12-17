@@ -60,6 +60,10 @@ export interface PanelState {
 }
 
 export type PanelOutput = { id: string; name: string; active: boolean }
+/** Una app del mezclador. `key` identifica sus procesos ("sys" = sonidos del sistema). */
+export type PanelMixerApp = { key: string; name: string | null; icon?: string; volume: number; muted: boolean; peak: number; active: boolean }
+/** Algo copiado (historial del portapapeles, solo en memoria). */
+export type PanelClip = { id: string; text: string; at: number }
 export type PanelBtDevice = { name: string; connected: boolean }
 
 export type PanelAction =
@@ -67,6 +71,10 @@ export type PanelAction =
   | { kind: 'bluetooth'; on: boolean }
   | { kind: 'wifi'; on: boolean }
   | { kind: 'output'; id: string }
+  | { kind: 'app-volume'; key: string; level: number }
+  | { kind: 'app-mute'; key: string; on: boolean }
+  | { kind: 'clip-copy'; id: string }
+  | { kind: 'clip-clear' }
   | { kind: 'sounds'; on: boolean }
   | { kind: 'dnd'; on: boolean }
   | { kind: 'search' | 'screenshot' | 'lock' | 'settings' | 'bt-settings' | 'sound-settings' }
@@ -224,6 +232,9 @@ export const IPC = {
   tabPanelOutputs: 'tab:panel-outputs',
   tabPanelBtDevices: 'tab:panel-bt-devices',
   tabPanelAction: 'tab:panel-action',
+  tabPanelMixer: 'tab:panel-mixer',
+  tabPanelPeaks: 'tab:panel-peaks',
+  tabPanelClips: 'tab:panel-clips',
   // Ajustes
   settingsGet: 'settings:get',
   settingsUpdate: 'settings:update',
@@ -334,6 +345,12 @@ export interface MascotaApi {
     panelState(): Promise<PanelState | null>
     panelOutputs(): Promise<PanelOutput[]>
     panelBtDevices(): Promise<PanelBtDevice[]>
+    /** Apps con sonido (mezclador). */
+    panelMixer(): Promise<PanelMixerApp[]>
+    /** Lo que suena ahora en cada app (0-100), para los medidores. */
+    panelPeaks(): Promise<Record<string, number>>
+    /** Historial del portapapeles (vacío si el portapapeles inteligente está apagado). */
+    panelClips(): Promise<{ enabled: boolean; clips: PanelClip[] }>
     /** Cambia algo; devuelve cómo queda todo (o null si falló). */
     panelAction(action: PanelAction): Promise<PanelState | null>
   }

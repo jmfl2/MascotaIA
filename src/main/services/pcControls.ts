@@ -38,7 +38,27 @@ export interface BtDevice {
   connected: boolean
 }
 
+/** Una app en el mezclador (las sesiones de un mismo programa, juntas). */
+export interface MixerApp {
+  /** Procesos ("1234" o "1234,5678") o "sys" para los sonidos del sistema. */
+  key: string
+  /** Nombre del programa ("Spotify"); null para los sonidos del sistema. */
+  name: string | null
+  /** Ruta del .exe (para su icono). */
+  path: string | null
+  volume: number
+  muted: boolean
+  /** Lo que suena ahora mismo (0-100). */
+  peak: number
+  active: boolean
+}
+
+/** Claves de app: "sys" o hasta 8 procesos separados por comas. */
+export const APP_KEY = /^(sys|\d{1,7}(,\d{1,7}){0,7})$/
+
 export type PcChange =
+  | { kind: 'app-volume'; key: string; level: number }
+  | { kind: 'app-mute'; key: string; on: boolean }
   | { kind: 'brightness'; level: number }
   | { kind: 'radio'; radio: 'bt' | 'wifi'; on: boolean }
   | { kind: 'output'; id: string }
@@ -71,6 +91,109 @@ interface IMDeviceEnumerator { int EnumAudioEndpoints(int flow, int mask, out IM
 [ComImport, Guid("f8679f50-850a-41cf-9c72-430f290290c8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 interface IMPolicyConfig { int a(); int b(); int c(); int d(); int e(); int f(); int g(); int h(); int i(); int j(); int SetDefaultEndpoint([MarshalAs(UnmanagedType.LPWStr)] string id, int role); }
 [ComImport, Guid("870af99c-171d-4f9e-af0d-e63df40c2bc9")] class MPolicyConfigClient { }
+[ComImport, Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IMSessionManager2 { int f1(); int f2(); int GetSessionEnumerator(out IMSessionEnumerator e); }
+[ComImport, Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IMSessionEnumerator { int GetCount(out int n); int GetSession(int i, out IMSessionControl2 s); }
+[ComImport, Guid("bfb7ff88-7239-4fc9-8fa2-07c950be9c6d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IMSessionControl2 {
+  int GetState(out int state);
+  int GetDisplayName([MarshalAs(UnmanagedType.LPWStr)] out string n);
+  int a1(); int a2(); int a3(); int a4(); int a5(); int a6(); int a7();
+  int GetSessionIdentifier([MarshalAs(UnmanagedType.LPWStr)] out string id);
+  int GetSessionInstanceIdentifier([MarshalAs(UnmanagedType.LPWStr)] out string id);
+  int GetProcessId(out int pid);
+  [PreserveSig] int IsSystemSoundsSession();
+}
+[ComImport, Guid("87CE5498-68D6-44E5-9215-6F7E1C5A0ED6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IMSimpleVolume { int SetMasterVolume(float v, ref Guid ctx); int GetMasterVolume(out float v); int SetMute([MarshalAs(UnmanagedType.Bool)] bool m, ref Guid ctx); int GetMute([MarshalAs(UnmanagedType.Bool)] out bool m); }
+[ComImport, Guid("C02216F6-8C67-4B5B-9D00-D008E73E0064"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IMMeter { int GetPeakValue(out float v); }
+[ComImport, Guid("1C158861-B533-4B30-B1CF-E853E51C59B8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IMChannelVolume { int GetChannelCount(out int n); int SetChannelVolume(int i, float v, ref Guid ctx); int GetChannelVolume(int i, out float v); }
+// Volumen de cada app. Lo normal es ISimpleAudioVolume; algunas versiones de Windows
+// no lo dan desde la lista de sesiones y entonces se usa el volumen por canales
+// (silenciar = poner los canales a 0 y recordar el nivel que había).
+public class MascotaMixer {
+  static Dictionary<string, float> saved = new Dictionary<string, float>();
+  static List<IMSessionControl2> Sessions() {
+    var list = new List<IMSessionControl2>();
+    var en = (IMDeviceEnumerator)(new MDeviceEnumerator());
+    IMDevice d; if (en.GetDefaultAudioEndpoint(0, 1, out d) != 0) return list;
+    var iid = typeof(IMSessionManager2).GUID; object o;
+    Marshal.ThrowExceptionForHR(d.Activate(ref iid, 23, IntPtr.Zero, out o));
+    IMSessionEnumerator e; Marshal.ThrowExceptionForHR(((IMSessionManager2)o).GetSessionEnumerator(out e));
+    int n; e.GetCount(out n);
+    for (int i = 0; i < n; i++) { IMSessionControl2 s; if (e.GetSession(i, out s) == 0 && s != null) list.Add(s); }
+    return list;
+  }
+  static string Key(IMSessionControl2 s) {
+    if (s.IsSystemSoundsSession() == 0) return "sys";
+    int pid; s.GetProcessId(out pid); return pid.ToString();
+  }
+  static string Inst(IMSessionControl2 s) { string id; s.GetSessionInstanceIdentifier(out id); return id ?? ""; }
+  static bool Matches(IMSessionControl2 s, string keys) { return Array.IndexOf(keys.Split(','), Key(s)) >= 0; }
+  static float ChannelLevel(IMChannelVolume cv) {
+    int n; cv.GetChannelCount(out n); float m = 0;
+    for (int i = 0; i < n; i++) { float v; cv.GetChannelVolume(i, out v); m = Math.Max(m, v); }
+    return m;
+  }
+  static void SetChannels(IMChannelVolume cv, float v) {
+    var g = Guid.Empty; int n; cv.GetChannelCount(out n);
+    for (int i = 0; i < n; i++) cv.SetChannelVolume(i, v, ref g);
+  }
+  static void Read(IMSessionControl2 s, out float vol, out bool mute) {
+    var sv = s as IMSimpleVolume;
+    if (sv != null) { sv.GetMasterVolume(out vol); sv.GetMute(out mute); return; }
+    float keep;
+    if (saved.TryGetValue(Inst(s), out keep)) { vol = keep; mute = true; return; }
+    vol = ChannelLevel((IMChannelVolume)s); mute = false;
+  }
+  // Una fila por proceso: clave, volumen (0-100), silenciada (0/1), pico (0-100), activa (0/1).
+  public static List<string[]> List(bool peaksOnly) {
+    var rows = new Dictionary<string, float[]>();
+    foreach (var s in Sessions()) {
+      try {
+        int state; s.GetState(out state);
+        if (state == 2) continue;
+        string k = Key(s);
+        float vol = 1, peak = 0; bool mute = false;
+        if (!peaksOnly) Read(s, out vol, out mute);
+        ((IMMeter)s).GetPeakValue(out peak);
+        float[] r;
+        if (!rows.TryGetValue(k, out r)) { r = new float[] { 0, 1, 0, 0 }; rows[k] = r; }
+        r[0] = Math.Max(r[0], vol); r[1] = (r[1] == 1 && mute) ? 1 : 0; r[2] = Math.Max(r[2], peak); r[3] = Math.Max(r[3], state == 1 ? 1 : 0);
+      } catch { }
+    }
+    var list = new List<string[]>();
+    foreach (var kv in rows) {
+      var r = kv.Value;
+      list.Add(new string[] { kv.Key, ((int)Math.Round(r[0] * 100)).ToString(), ((int)r[1]).ToString(), ((int)Math.Round(r[2] * 100)).ToString(), ((int)r[3]).ToString() });
+    }
+    return list;
+  }
+  public static void SetVolume(string keys, float v) {
+    var g = Guid.Empty;
+    foreach (var s in Sessions()) {
+      if (!Matches(s, keys)) continue;
+      var sv = s as IMSimpleVolume;
+      if (sv != null) { sv.SetMasterVolume(v, ref g); if (v > 0) sv.SetMute(false, ref g); continue; }
+      saved.Remove(Inst(s)); // mover la barra quita el silencio
+      SetChannels((IMChannelVolume)s, v);
+    }
+  }
+  public static void SetMute(string keys, bool m) {
+    var g = Guid.Empty;
+    foreach (var s in Sessions()) {
+      if (!Matches(s, keys)) continue;
+      var sv = s as IMSimpleVolume;
+      if (sv != null) { sv.SetMute(m, ref g); continue; }
+      var cv = (IMChannelVolume)s; string inst = Inst(s); float keep;
+      if (m && !saved.ContainsKey(inst)) { saved[inst] = ChannelLevel(cv); SetChannels(cv, 0); }
+      else if (!m && saved.TryGetValue(inst, out keep)) { saved.Remove(inst); SetChannels(cv, keep); }
+    }
+  }
+}
 public class MascotaOutputs {
   [DllImport("ole32.dll")] static extern int PropVariantClear(ref MPropVariant v);
   static IMDeviceEnumerator Enum() { return (IMDeviceEnumerator)(new MDeviceEnumerator()); }
@@ -135,6 +258,32 @@ function Ssid() {
   $line = netsh wlan show interfaces | Select-String '^\s*SSID\s*:\s*(.+)$' | Select-Object -First 1
   if ($line) { $line.Matches[0].Groups[1].Value.Trim() } else { $null }
 }
+$script:procs = @{}
+function ProcInfo($id) {
+  if ($script:procs.ContainsKey($id)) { return $script:procs[$id] }
+  $info = $null
+  try {
+    $p = Get-Process -Id ([int]$id) -ErrorAction Stop
+    $name = $p.Description; if (-not $name) { $name = $p.ProcessName }
+    $info = @{ name = $name; path = $p.Path; exe = $p.ProcessName }
+  } catch { }
+  $script:procs[$id] = $info
+  $info
+}
+function Mixer($peaksOnly) {
+  $rows = @()
+  foreach ($r in [MascotaMixer]::List($peaksOnly)) {
+    if ($peaksOnly) { $rows += ,@($r[0], [int]$r[3]); continue }
+    $o = @{ key = $r[0]; vol = [int]$r[1]; mute = ($r[2] -eq '1'); peak = [int]$r[3]; active = ($r[4] -eq '1') }
+    if ($r[0] -ne 'sys') {
+      $i = ProcInfo $r[0]
+      if (-not $i) { continue } # el proceso ya no existe
+      $o.name = $i.name; $o.path = $i.path; $o.exe = $i.exe
+    }
+    $rows += $o
+  }
+  ,$rows
+}
 function Json($o) { ConvertTo-Json -InputObject $o -Compress -Depth 4 }
 [Console]::InputEncoding = [Text.Encoding]::UTF8
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
@@ -159,6 +308,16 @@ while ($true) {
       $def = [MascotaOutputs]::DefaultId()
       $list = @([MascotaOutputs]::List() | ForEach-Object { @{ id = $_[0]; name = $_[1]; active = ($_[0] -eq $def) } })
       [Console]::Out.WriteLine((Json $list))
+    } elseif ($c -eq 'mixer') {
+      [Console]::Out.WriteLine((Json (Mixer $false)))
+    } elseif ($c -eq 'peaks') {
+      [Console]::Out.WriteLine((Json (Mixer $true)))
+    } elseif ($c -match '^appvol (sys|\d{1,7}(,\d{1,7}){0,7}) (\d{1,3})$') {
+      [MascotaMixer]::SetVolume($Matches[1], [Math]::Min(100, [int]$Matches[3]) / 100)
+      [Console]::Out.WriteLine('ok')
+    } elseif ($c -match '^appmute (sys|\d{1,7}(,\d{1,7}){0,7}) (0|1)$') {
+      [MascotaMixer]::SetMute($Matches[1], $Matches[3] -eq '1')
+      [Console]::Out.WriteLine('ok')
     } elseif ($c -eq 'btdevices') {
       [Console]::Out.WriteLine((Json @(BtDevices)))
     } elseif ($c -match '^bright (\d{1,3})$') {
@@ -230,9 +389,59 @@ export function parseBtDevices(line: string): BtDevice[] {
     .slice(0, 12)
 }
 
+/** Respuesta de "mixer" -> apps (las del mismo programa, juntas), por nombre. */
+export function parseMixer(line: string): MixerApp[] {
+  const r = json(line)
+  if (!Array.isArray(r)) return []
+  const pct = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(Math.min(Math.max(v, 0), 100)) : 0)
+  const byName = new Map<string, MixerApp>()
+  for (const o of r.filter(isObj)) {
+    if (typeof o.key !== 'string' || !/^(sys|\d{1,7})$/.test(o.key)) continue
+    const sys = o.key === 'sys'
+    const name = sys ? null : (shortText(o.name) ?? shortText(o.exe) ?? '?')
+    const path = !sys && typeof o.path === 'string' && /^[a-zA-Z]:\\/.test(o.path) && o.path.length < 400 ? o.path : null
+    const app: MixerApp = { key: o.key, name, path, volume: pct(o.vol), muted: o.mute === true, peak: pct(o.peak), active: o.active === true }
+    const id = sys ? 'sys' : `${name}|${path ?? ''}`.toLowerCase()
+    const prev = byName.get(id)
+    if (!prev) byName.set(id, app)
+    else if (prev.key.split(',').length < 8) {
+      byName.set(id, {
+        ...prev,
+        key: `${prev.key},${app.key}`,
+        volume: Math.max(prev.volume, app.volume),
+        muted: prev.muted && app.muted,
+        peak: Math.max(prev.peak, app.peak),
+        active: prev.active || app.active
+      })
+    }
+  }
+  // Por nombre (un orden fijo: si fuera por lo que suena, las filas saltarían de sitio);
+  // los sonidos del sistema, al final.
+  return [...byName.values()]
+    .sort((a, b) => Number(a.key === 'sys') - Number(b.key === 'sys') || (a.name ?? '').localeCompare(b.name ?? ''))
+    .slice(0, 16)
+}
+
+/** Respuesta de "peaks" -> pico por proceso ("1234" -> 0-100). */
+export function parsePeaks(line: string): Map<string, number> {
+  const r = json(line)
+  const out = new Map<string, number>()
+  if (!Array.isArray(r)) return out
+  for (const row of r) {
+    if (Array.isArray(row) && typeof row[0] === 'string' && /^(sys|\d{1,7})$/.test(row[0]) && typeof row[1] === 'number') {
+      out.set(row[0], Math.round(Math.min(Math.max(row[1], 0), 100)))
+    }
+  }
+  return out
+}
+
 /** La orden fija para el script, o null si el cambio no es válido. */
 export function pcCommand(change: PcChange): string | null {
   switch (change.kind) {
+    case 'app-volume':
+      return APP_KEY.test(change.key) && Number.isFinite(change.level) ? `appvol ${change.key} ${Math.round(Math.min(Math.max(change.level, 0), 100))}` : null
+    case 'app-mute':
+      return APP_KEY.test(change.key) ? `appmute ${change.key} ${change.on ? 1 : 0}` : null
     case 'brightness':
       return Number.isFinite(change.level) ? `bright ${Math.round(Math.min(Math.max(change.level, 0), 100))}` : null
     case 'radio':
@@ -245,10 +454,20 @@ export function pcCommand(change: PcChange): string | null {
 let child: ChildProcess | null = null
 let idleTimer: NodeJS.Timeout | null = null
 const waiting: Array<(line: string | null) => void> = []
+/**
+ * Apps silenciadas desde el mezclador. Donde Windows solo deja el volumen por
+ * canales, silenciar es ponerlos a 0 y el nivel anterior lo guarda el
+ * PowerShell: mientras haya alguna, no se cierra por inactividad, y al cerrarse
+ * se les devuelve el sonido (para que no se queden mudas sin saber por qué).
+ */
+const mutedApps = new Set<string>()
 
 function stop(): void {
   const proc = child
   child = null
+  // Las órdenes se atienden en orden antes de ver que la entrada se cerró.
+  for (const key of mutedApps) proc?.stdin?.write(`appmute ${key} 0\n`)
+  mutedApps.clear()
   proc?.stdin?.end()
   setTimeout(() => proc?.kill(), 2000)
   while (waiting.length) waiting.shift()!(null)
@@ -258,10 +477,14 @@ function ensure(): ChildProcess | null {
   if (child) return child
   if (process.platform !== 'win32') return null
   const ps = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
-  const encoded = Buffer.from(SCRIPT, 'utf16le').toString('base64')
+  // El script no cabe en la línea de órdenes (máximo 32 767 caracteres): va en una
+  // variable de entorno que solo ve este PowerShell, y un arranque corto lo ejecuta.
+  const boot = '$s = $env:MASCOTA_PC_SCRIPT; Remove-Item Env:MASCOTA_PC_SCRIPT; Invoke-Expression $s'
+  const encoded = Buffer.from(boot, 'utf16le').toString('base64')
   const proc = spawn(ps, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded], {
     windowsHide: true,
-    stdio: ['pipe', 'pipe', 'ignore']
+    stdio: ['pipe', 'pipe', 'ignore'],
+    env: { ...process.env, MASCOTA_PC_SCRIPT: SCRIPT }
   })
   child = proc
   proc.stdout!.setEncoding('utf8')
@@ -280,7 +503,10 @@ function send(command: string): Promise<string | null> {
   const proc = ensure()
   if (!proc?.stdin) return Promise.resolve(null)
   if (idleTimer) clearTimeout(idleTimer)
-  idleTimer = setTimeout(stop, IDLE_MS)
+  idleTimer = setTimeout(function idle() {
+    if (mutedApps.size) idleTimer = setTimeout(idle, IDLE_MS)
+    else stop()
+  }, IDLE_MS)
   return new Promise((resolve) => {
     let done = false
     const finish = (line: string | null) => {
@@ -308,6 +534,16 @@ export async function listOutputs(): Promise<AudioOutput[]> {
   return line ? parseOutputs(line) : []
 }
 
+export async function listMixer(): Promise<MixerApp[]> {
+  const line = await send('mixer')
+  return line ? parseMixer(line) : []
+}
+
+export async function mixerPeaks(): Promise<Map<string, number>> {
+  const line = await send('peaks')
+  return line ? parsePeaks(line) : new Map()
+}
+
 export async function listBtDevices(): Promise<BtDevice[]> {
   const line = await send('btdevices')
   return line ? parseBtDevices(line) : []
@@ -317,7 +553,13 @@ export async function listBtDevices(): Promise<BtDevice[]> {
 export async function changePc(change: PcChange): Promise<boolean> {
   const command = pcCommand(change)
   if (!command) return false
-  return (await send(command)) === 'ok'
+  const ok = (await send(command)) === 'ok'
+  if (ok && change.kind === 'app-mute') {
+    if (change.on) mutedApps.add(change.key)
+    else mutedApps.delete(change.key)
+  }
+  if (ok && change.kind === 'app-volume' && change.level > 0) mutedApps.delete(change.key)
+  return ok
 }
 
 /** Al salir de la app. */

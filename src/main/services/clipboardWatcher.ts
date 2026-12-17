@@ -17,6 +17,8 @@ let checking = false
 let last = ''
 /** Texto que hemos copiado nosotros (p. ej. una nota): no lo ofrecemos. */
 let ownCopy: string | null = null
+/** Cada texto nuevo que se copia (ya filtrado lo privado), para el historial. */
+let onCopied: ((text: string) => void) | null = null
 
 /** Formato "en bruto" del sistema (nombre registrado en Windows). */
 const rawFormat = (name: string) => `electron application/osclipboard;format="${name}"`
@@ -45,6 +47,7 @@ async function check(onText: (offer: Offer) => void): Promise<void> {
       return
     }
     if (!text || (await isPrivate())) return
+    onCopied?.(text)
     const decision = shouldOffer(text)
     if (decision.offer) onText(decision)
   } catch {
@@ -77,6 +80,11 @@ export const clipboardWatcher = {
   },
 
   isRunning: (): boolean => running,
+
+  /** Avisar de cada texto copiado (no el privado ni el que copia la propia app). */
+  onCopy(cb: ((text: string) => void) | null): void {
+    onCopied = cb
+  },
 
   /** Copia texto sin que el robot lo ofrezca después. */
   copy(text: string): void {

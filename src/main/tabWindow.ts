@@ -46,6 +46,12 @@ let peekUntil = 0
 let alert: BubbleView | null = null
 let alertSize = { width: 380, height: 90 }
 
+/** La isla grande perdió el foco con el ratón dentro (otro programa se lo llevó), y desde cuándo está lejos. */
+let lostFocusAt = 0
+let awayFrom = 0
+const PANEL_LEAVE_PX = 60
+const PANEL_LEAVE_MS = 700
+
 /** Isla grande abierta y su tamaño (lo mide la página), o null. */
 let panel: { width: number; height: number } | null = null
 /** Se avisa cuando el ratón se acerca a la isla (para tener lista la isla grande). */
@@ -88,12 +94,22 @@ function poll(): void {
     lastNear = near
     w.webContents.send(IPC.tabNear, near)
   }
+  // Isla grande abierta sin foco (ver 'blur'): se cierra al apartar el ratón un momento.
+  if (panel && lostFocusAt && !w.isFocused()) {
+    if (distance < PANEL_LEAVE_PX) awayFrom = 0
+    else if (!awayFrom) awayFrom = Date.now()
+    else if (Date.now() - awayFrom > PANEL_LEAVE_MS) {
+      lostFocusAt = 0
+      awayFrom = 0
+      w.webContents.send(IPC.tabPanelClose)
+    }
+  }
   const inside = distance === 0
   if (inside !== clickable) {
     clickable = inside
     w.setIgnoreMouseEvents(!inside, { forward: true })
   }
-  pollTimer = setTimeout(poll, near > 0 ? POLL_NEAR_MS : POLL_FAR_MS)
+  pollTimer = setTimeout(poll, near > 0 || panel ? POLL_NEAR_MS : POLL_FAR_MS)
 }
 
 function startPolling(): void {
@@ -140,7 +156,23 @@ export function createTabWindow(): BrowserWindow {
   })
   // Clic fuera de la isla grande: se cierra.
   win.on('blur', () => {
-    if (panel) win?.webContents.send(IPC.tabPanelClose)
+    if (!panel) return
+    const rect = pillRect()
+    // Con el ratón dentro no es un clic fuera: otro programa (uno que arranca la
+    // propia Mascota, como el que saca los iconos) se ha llevado el foco. Se
+    // recupera y la isla sigue abierta; si Windows no lo deja, se cierra al
+    // apartar el ratón (en poll).
+    if (rect && distanceToRect(screen.getCursorScreenPoint(), rect) === 0) {
+      lostFocusAt = Date.now()
+      setTimeout(() => {
+        if (panel && !win?.isFocused()) win?.focus()
+      }, 50)
+      return
+    }
+    win?.webContents.send(IPC.tabPanelClose)
+  })
+  win.on('focus', () => {
+    lostFocusAt = 0
   })
   win.on('show', startPolling)
   win.on('hide', stopPolling)
@@ -249,6 +281,8 @@ export function setTabPanel(open: boolean, width?: number, height?: number): voi
   if (!open) {
     if (!panel) return
     panel = null
+    lostFocusAt = 0
+    awayFrom = 0
     if (w.isFocused()) w.blur()
     w.setFocusable(false)
     return

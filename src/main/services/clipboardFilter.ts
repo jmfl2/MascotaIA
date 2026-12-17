@@ -53,6 +53,21 @@ function looksLikePassword(token: string): boolean {
   return token.length >= 20 && classes >= 2 && !/[aeiou]{1}.*[aeiou]/i.test(token.slice(0, 12))
 }
 
+/**
+ * ¿Se puede guardar en el historial (solo en memoria)? No: claves, tokens,
+ * contraseñas, códigos solo de números (2FA, tarjetas) ni IBAN.
+ */
+export function safeForHistory(raw: string): boolean {
+  const text = raw.trim()
+  if (!text || text.length > MAX_LONG_LENGTH) return false
+  if (SECRET_ANYWHERE.some((re) => re.test(text)) || SECRET_PATTERNS.some((re) => re.test(text))) return false
+  if (!/\s/.test(text) && looksLikePassword(text)) return false
+  const compact = text.replace(/[\s\-.]/g, '')
+  if (/^\d{4,}$/.test(compact)) return false
+  if (/^[A-Z]{2}\d{2}[A-Z0-9]{10,}$/.test(compact)) return false
+  return true
+}
+
 export type OfferDecision =
   | { offer: true; kind: 'short' | 'long' | 'link'; text: string }
   | { offer: false; reason: string }
