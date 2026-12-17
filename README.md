@@ -101,11 +101,15 @@ clic fuera o con `Esc`.
 - **Mezclador:** el botón junto al volumen enseña una barra por cada app que
   suena (con una franja que se mueve con lo que suena). Tocar su icono la
   silencia.
-- **Portapapeles:** lo último que has copiado (12 textos). Un clic lo vuelve a
-  copiar. Solo en memoria mientras Mascota está abierta, nunca en el disco, y
-  sin contraseñas, claves ni códigos. Necesita el portapapeles inteligente
-  activado. Con *No molestar*, la mascota no habla sola, no ofrece
-nada al copiar texto y no suena.
+- **Cajón:** los archivos que sueltas en la isla (hasta 12) y lo último que
+  has copiado (12 textos). Los archivos no se mueven ni se copian: se abren con
+  un clic o se arrastran a una carpeta, un correo o un chat. Los textos se
+  vuelven a copiar con un clic; solo están en memoria mientras Mascota está
+  abierta, nunca en el disco, y sin contraseñas, claves ni códigos (necesita el
+  portapapeles inteligente activado).
+
+Con *No molestar*, la mascota no habla sola, no ofrece nada al copiar texto y
+no suena.
 
 Sin prefijo, el texto se busca en Google y se sugieren las aplicaciones, los
 atajos y las acciones que coinciden. Con un prefijo seguido de un espacio se usa
@@ -270,9 +274,9 @@ Desde *Ajustes* (bandeja, clic derecho sobre la isla o `ajustes` en la barra):
 
 ### Otras funciones
 
-- **Soltar archivos en la isla:** arrastra un archivo, una carpeta o un acceso
-  directo sobre la isla para añadirlo a favoritos (se abren con `a <nombre>`),
-  preguntarle a una IA por él, comprimirlo o copiar su ruta.
+- **Soltar archivos:** en la isla se guardan en el cajón. Al arrastrar, la
+  mascota baja: suéltalo en ella para añadirlo a favoritos (se abren con
+  `a <nombre>`), preguntarle a una IA por él, comprimirlo o copiar su ruta.
 - **Bandeja del sistema:** mostrar u ocultar la mascota, elegir si baja al
   abrir la barra, cambiar el atajo, activar o desactivar funciones e iniciar
   con Windows.

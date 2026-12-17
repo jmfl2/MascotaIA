@@ -64,6 +64,8 @@ export type PanelOutput = { id: string; name: string; active: boolean }
 export type PanelMixerApp = { key: string; name: string | null; icon?: string; volume: number; muted: boolean; peak: number; active: boolean }
 /** Algo copiado (historial del portapapeles, solo en memoria). */
 export type PanelClip = { id: string; text: string; at: number }
+/** Un archivo del cajón (solo se guarda su ruta). `missing`: ya no está donde estaba. */
+export type PanelDrawerFile = { id: string; name: string; icon?: string; folder: boolean; missing: boolean }
 export type PanelBtDevice = { name: string; connected: boolean }
 
 export type PanelAction =
@@ -75,6 +77,10 @@ export type PanelAction =
   | { kind: 'app-mute'; key: string; on: boolean }
   | { kind: 'clip-copy'; id: string }
   | { kind: 'clip-clear' }
+  | { kind: 'drawer-open'; id: string }
+  | { kind: 'drawer-remove'; id: string }
+  /** Vacía el cajón: archivos y textos copiados. */
+  | { kind: 'drawer-clear' }
   | { kind: 'sounds'; on: boolean }
   | { kind: 'dnd'; on: boolean }
   | { kind: 'search' | 'screenshot' | 'lock' | 'settings' | 'bt-settings' | 'sound-settings' }
@@ -235,6 +241,8 @@ export const IPC = {
   tabPanelMixer: 'tab:panel-mixer',
   tabPanelPeaks: 'tab:panel-peaks',
   tabPanelClips: 'tab:panel-clips',
+  tabPanelDrawer: 'tab:panel-drawer',
+  tabDrawerDrag: 'tab:drawer-drag',
   // Ajustes
   settingsGet: 'settings:get',
   settingsUpdate: 'settings:update',
@@ -327,7 +335,8 @@ export interface MascotaApi {
     /** Se arrastra un archivo encima: que baje el robot a recogerlo. */
     dragOver(): void
     /** Archivos soltados directamente en la pestaña. */
-    dropFiles(files: File[]): void
+    /** Mete en el cajón lo que se suelta en la isla; devuelve cuántos archivos hay (0 si no se pudo). */
+    dropFiles(files: File[]): Promise<number>
     /** Aviso dentro de la isla (como la Dynamic Island); null = no hay. */
     onAlert(cb: (view: BubbleView | null) => void): Unsubscribe
     onAlertUpdate(cb: (patch: { id: string; title?: string; text?: string }) => void): Unsubscribe
@@ -351,6 +360,10 @@ export interface MascotaApi {
     panelPeaks(): Promise<Record<string, number>>
     /** Historial del portapapeles (vacío si el portapapeles inteligente está apagado). */
     panelClips(): Promise<{ enabled: boolean; clips: PanelClip[] }>
+    /** Archivos del cajón. */
+    panelDrawer(): Promise<PanelDrawerFile[]>
+    /** Arrastrar un archivo del cajón a otra app; acaba al soltarlo. */
+    drawerDrag(id: string): Promise<boolean>
     /** Cambia algo; devuelve cómo queda todo (o null si falló). */
     panelAction(action: PanelAction): Promise<PanelState | null>
   }

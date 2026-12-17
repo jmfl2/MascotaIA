@@ -13,6 +13,7 @@ import { isFrom } from './security'
 import { APP_KEY, changePc, getPcState, listBtDevices, listMixer, listOutputs, mixerPeaks, stopPcControls, type PcState } from './services/pcControls'
 import { extractIcons } from './services/iconExtractor'
 import { clearClips, copyClip, listClips, startClipHistory } from './clipHistory'
+import { clearDrawer, dragFromDrawer, listDrawer, openFromDrawer, removeFromDrawer } from './drawer'
 import { lockPc } from './services/systemControl'
 import { getVolume } from './services/volume'
 import { openSettings } from './settingsWindow'
@@ -82,7 +83,11 @@ export function validPanelAction(raw: unknown): PanelAction | null {
     case 'clip-copy':
       return typeof a.id === 'string' && a.id.length < 64 ? { kind: 'clip-copy', id: a.id } : null
     case 'clip-clear':
-      return { kind: 'clip-clear' }
+    case 'drawer-clear':
+      return { kind: a.kind }
+    case 'drawer-open':
+    case 'drawer-remove':
+      return typeof a.id === 'string' && a.id.length < 64 ? { kind: a.kind, id: a.id } : null
     case 'search':
     case 'screenshot':
     case 'lock':
@@ -135,6 +140,17 @@ async function runAction(action: PanelAction): Promise<PanelState | null> {
     case 'clip-clear':
       clearClips()
       return panelState(false)
+    case 'drawer-open':
+      if (!(await openFromDrawer(action.id))) return null
+      await closePanel()
+      return null
+    case 'drawer-remove':
+      removeFromDrawer(action.id)
+      return panelState(false)
+    case 'drawer-clear':
+      clearDrawer()
+      clearClips()
+      return panelState(false)
     case 'sounds':
       setConfig({ sounds: action.on })
       return panelState(false)
@@ -185,6 +201,9 @@ export function registerPanel(): void {
   })
   ipcMain.handle(IPC.tabPanelClips, (event) => (isFrom(event, tab()) ? { enabled: getConfig().clipboardEnabled, clips: listClips() } : { enabled: false, clips: [] }))
   startClipHistory()
+  ipcMain.handle(IPC.tabPanelDrawer, (event) => (isFrom(event, tab()) ? listDrawer() : []))
+  // Se resuelve al soltar el archivo (Windows arrastra en un bucle propio).
+  ipcMain.handle(IPC.tabDrawerDrag, (event, id: unknown) => (isFrom(event, tab()) && typeof id === 'string' && id.length < 64 ? dragFromDrawer(id, event.sender) : false))
   ipcMain.handle(IPC.tabPanelAction, (event, raw: unknown) => {
     if (!isFrom(event, tab())) return null
     const action = validPanelAction(raw)

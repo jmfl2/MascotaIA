@@ -25,6 +25,8 @@ const MUSIC_PILL = { width: 320, height: 56 }
 const VOLUME_PILL = { width: 300, height: 44 }
 /** Con la barra de la canción debajo (tab.css, .has-timeline). */
 const MUSIC_TIMELINE_PILL = { width: 320, height: 76 }
+/** Arrastrando un archivo encima: la isla se hace un hueco para soltarlo (tab.css, .is-drop). */
+const DROP_PILL = { width: 400, height: 104 }
 /** Al cambiar de canción, la píldora se asoma abierta este rato. */
 const PEEK_MS = 3500
 /**
@@ -57,7 +59,11 @@ let panel: { width: number; height: number } | null = null
 /** Se avisa cuando el ratón se acerca a la isla (para tener lista la isla grande). */
 let onApproach: (() => void) | null = null
 
-const openPill = () => (panel ?? (alert ? alertSize : volumeOpen ? VOLUME_PILL : media ? (media.timeline ? MUSIC_TIMELINE_PILL : MUSIC_PILL) : OPEN_PILL))
+/** Hasta cuándo se está arrastrando algo encima (la página avisa mientras tanto). */
+let dropUntil = 0
+const DROP_HOLD_MS = 800
+
+const openPill = () => (panel ?? (Date.now() < dropUntil ? DROP_PILL : alert ? alertSize : volumeOpen ? VOLUME_PILL : media ? (media.timeline ? MUSIC_TIMELINE_PILL : MUSIC_PILL) : OPEN_PILL))
 
 export function getTabWindow(): BrowserWindow | null {
   return win && !win.isDestroyed() ? win : null
@@ -305,4 +311,9 @@ export function tabPanelOpen(): boolean {
 
 export function onTabApproach(cb: () => void): void {
   onApproach = cb
+}
+
+/** Se arrastra algo encima de la isla (`on`) o ya se soltó: mientras, se puede soltar en todo el hueco. */
+export function setTabDropping(on: boolean): void {
+  dropUntil = on ? Date.now() + DROP_HOLD_MS : 0
 }

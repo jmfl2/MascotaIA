@@ -81,12 +81,12 @@ const api: MascotaApi = {
     alertAction: (alertId, actionId) => ipcRenderer.send(IPC.tabAlertAction, { bubbleId: alertId, actionId }),
     alertDismiss: (alertId) => ipcRenderer.send(IPC.tabAlertDismiss, alertId),
     alertSize: (width, height) => ipcRenderer.send(IPC.tabAlertSize, { width, height }),
-    dropFiles: (files) => {
+    dropFiles: async (files) => {
       const paths = files
-        .slice(0, 10)
+        .slice(0, 12)
         .map((f) => webUtils.getPathForFile(f))
         .filter(Boolean)
-      if (paths.length) ipcRenderer.send(IPC.tabDrop, paths)
+      return paths.length ? ((await ipcRenderer.invoke(IPC.tabDrop, paths)) as number) : 0
     },
     mediaAction: (action) => ipcRenderer.send(IPC.tabMediaAction, action),
     mediaSeek: (seconds) => ipcRenderer.send(IPC.tabMediaSeek, seconds),
@@ -98,6 +98,8 @@ const api: MascotaApi = {
     panelMixer: () => ipcRenderer.invoke(IPC.tabPanelMixer),
     panelPeaks: () => ipcRenderer.invoke(IPC.tabPanelPeaks),
     panelClips: () => ipcRenderer.invoke(IPC.tabPanelClips),
+    panelDrawer: () => ipcRenderer.invoke(IPC.tabPanelDrawer),
+    drawerDrag: (id) => ipcRenderer.invoke(IPC.tabDrawerDrag, id),
     panelAction: (action) => ipcRenderer.invoke(IPC.tabPanelAction, action)
   },
   settings: {

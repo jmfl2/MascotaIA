@@ -1,7 +1,7 @@
 import { t } from '../../shared/i18n'
 import type { BatteryReport, BubbleView, MediaAction, TabMediaView, TabStatusView, TabVolumeView } from '../../shared/ipc'
 import { localizeDocument } from '../shared/i18nDom'
-import { closePanel, initPanel, isPanelOpen, openPanel, panelMediaChanged, panelProgress, panelVolume, prefetchPanel } from './panel'
+import { closePanel, drawerDropped, initPanel, isDraggingOut, isPanelOpen, openPanel, panelMediaChanged, panelProgress, panelVolume, prefetchPanel } from './panel'
 import './tab.css'
 
 localizeDocument()
@@ -405,28 +405,50 @@ function mediaButton(action: MediaAction): void {
   api.mediaAction(action)
 }
 
-// Arrastrar archivos: al pasar por encima, el robot baja a recogerlos; también se pueden soltar aquí.
+// Arrastrar archivos: al pasar por encima la isla se abre en un hueco para soltarlos en el
+// cajón (y el robot baja: en él sale el menú de "¿Qué hago con…?").
 const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files')
 let lastDragPing = 0
+let dragHideTimer: number | undefined
+let savedTimer: number | undefined
+const endDrag = () => {
+  window.clearTimeout(dragHideTimer)
+  pill.classList.remove('is-drop')
+}
 window.addEventListener('dragover', (e) => {
-  if (!hasFiles(e)) return
+  if (!hasFiles(e) || isDraggingOut()) return
   e.preventDefault()
   e.dataTransfer!.dropEffect = 'copy'
+  pill.classList.remove('is-saved')
   pill.classList.add('is-drop')
-  // Un aviso cada medio segundo basta para que el robot siga esperando.
-  if (performance.now() - lastDragPing > 500) {
+  // Por si Windows no avisa de que el archivo se fue (dragover llega varias veces por segundo).
+  window.clearTimeout(dragHideTimer)
+  dragHideTimer = window.setTimeout(endDrag, 900)
+  // Mientras llegan avisos, el proceso principal deja soltar en todo el hueco y el robot espera.
+  if (performance.now() - lastDragPing > 250) {
     lastDragPing = performance.now()
     api.dragOver()
   }
 })
 window.addEventListener('dragleave', (e) => {
-  if (e.relatedTarget === null) pill.classList.remove('is-drop')
+  if (e.relatedTarget === null) endDrag()
 })
-window.addEventListener('drop', (e) => {
+window.addEventListener('drop', async (e) => {
   e.preventDefault()
-  pill.classList.remove('is-drop')
+  endDrag()
+  if (isDraggingOut()) return
   const files = Array.from(e.dataTransfer?.files ?? [])
-  if (files.length) api.dropFiles(files)
+  if (!files.length) return
+  const count = await api.dropFiles(files)
+  if (!count) return
+  if (isPanelOpen()) {
+    drawerDropped()
+    return
+  }
+  document.getElementById('drop-count')!.textContent = count === 1 ? t('1 archivo', '1 file') : t(`${count} archivos`, `${count} files`)
+  pill.classList.add('is-saved')
+  window.clearTimeout(savedTimer)
+  savedTimer = window.setTimeout(() => pill.classList.remove('is-saved'), 1800)
 })
 
 // --- Avisos dentro de la isla (como la Dynamic Island del iPhone) -----------------------

@@ -40,8 +40,9 @@ import { startUiTheme } from './uiTheme'
 import { batteryReported, syncStatusIndicators } from './status'
 import { changeVolume, stopVolume } from './services/volume'
 import { registerPanel, stopPanel } from './panel'
+import { addToDrawer } from './drawer'
 import { dropDone, dropIncoming, mascotVisible, needRobot, revealMascot, setMascotVisible, setRobotWithBar, showInitialTab } from './dock'
-import { createTabWindow, getTabWindow, setTabInfo, setTabVolumeOpen, showTabVolume, tabAlertResized } from './tabWindow'
+import { createTabWindow, getTabWindow, setTabDropping, setTabInfo, setTabVolumeOpen, showTabVolume, tabAlertResized } from './tabWindow'
 import { applySettingsPatch, getSettingsView, notifySettingsChanged, onSettingsChange } from './settings'
 import { closeSettings, getSettingsWindow, openSettings } from './settingsWindow'
 import { launcherService, refreshIndex } from './services/launcher'
@@ -281,12 +282,16 @@ function registerIpc(): void {
     if (isFrom(event, tab()) && typeof s.width === 'number' && typeof s.height === 'number') tabAlertResized(s.width, s.height)
   })
   ipcMain.on(IPC.tabDragOver, (event) => {
-    if (isFrom(event, tab())) dropIncoming()
-  })
-  ipcMain.on(IPC.tabDrop, (event, paths: unknown) => {
     if (!isFrom(event, tab())) return
+    dropIncoming()
+    setTabDropping(true)
+  })
+  // Lo que se suelta en la isla va al cajón (en la mascota sale el menú de "¿Qué hago con…?").
+  ipcMain.handle(IPC.tabDrop, (event, paths: unknown) => {
+    if (!isFrom(event, tab())) return 0
     dropDone()
-    handleDroppedPaths(paths)
+    setTabDropping(false)
+    return addToDrawer(paths)
   })
   ipcMain.on(IPC.tabMediaAction, (event, action: unknown) => {
     if (isFrom(event, tab())) musicAction(action)

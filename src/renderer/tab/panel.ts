@@ -9,7 +9,7 @@
  * dice el PC; si algo falla, el botón vuelve como estaba y tiembla.
  */
 import { t } from '../../shared/i18n'
-import type { BatteryReport, MediaAction, PanelAction, PanelBtDevice, PanelClip, PanelMixerApp, PanelOutput, PanelState, TabMediaView, TabVolumeView } from '../../shared/ipc'
+import type { BatteryReport, MediaAction, PanelAction, PanelBtDevice, PanelClip, PanelDrawerFile, PanelMixerApp, PanelOutput, PanelState, TabMediaView, TabVolumeView } from '../../shared/ipc'
 
 export interface PanelDeps {
   pill: HTMLElement
@@ -92,6 +92,7 @@ export function openPanel(): void {
   requestAnimationFrame(() => requestAnimationFrame(() => panelEl.classList.add('is-shown')))
   tickClock()
   clockTimer = window.setInterval(tickClock, 10_000)
+  void api.panelDrawer().then(paintBadge)
   void api.panelState().then((s) => {
     if (s && open) applyState(s)
   })
@@ -145,7 +146,7 @@ function goTo(name: string, instant = false): void {
   if (page === 'mix' && name !== 'out') stopMixer()
   page = name
   if (name === 'mix') startMixer()
-  if (name === 'clip') void loadClips()
+  if (name === 'clip') void loadDrawer()
   if (name === 'bt') void loadBtDevices()
   if (name === 'out') void loadOutputs()
   numberRows()
@@ -738,20 +739,105 @@ export function ago(at: number, now = Date.now()): string {
   return t(`hace ${h} h`, `${h} h ago`)
 }
 
-async function loadClips(): Promise<void> {
-  const list = $('p-clip-list')
-  const { enabled, clips } = await api.panelClips()
+// --- Cajón: archivos soltados en la isla y textos copiados ---------------------------------
+
+/** Arrastrando un archivo del cajón hacia fuera (para no tomarlo por uno que llega). */
+let draggingOut = false
+export function isDraggingOut(): boolean {
+  return draggingOut
+}
+
+function paintBadge(files: PanelDrawerFile[]): void {
+  const badge = $('p-drawer-badge')
+  badge.textContent = String(files.length)
+  badge.hidden = !files.length
+}
+
+/** Se acaba de soltar algo: con la isla grande abierta se enseña el cajón con lo nuevo arriba. */
+export function drawerDropped(): void {
+  if (!open) return
+  if (page === 'clip') void loadDrawer(true)
+  else {
+    goTo('clip')
+    newOnTop = true
+  }
+}
+let newOnTop = false
+
+async function loadDrawer(fresh = newOnTop): Promise<void> {
+  newOnTop = false
+  const [files, { enabled, clips }] = await Promise.all([api.panelDrawer(), api.panelClips()])
   if (page !== 'clip') return
-  $('p-clip-clear').hidden = !clips.length
-  if (!enabled) {
-    fillList(list, [note(t('Activa el portapapeles inteligente en Ajustes para ver aquí lo que copias.', 'Turn on the smart clipboard in Settings to see what you copy here.'))])
-    return
+  paintBadge(files)
+  $('p-clip-clear').hidden = !files.length && !clips.length
+  const box = $('p-drawer-files')
+  if (!files.length) fillList(box, [note(t('Arrastra cualquier archivo hasta la isla para tenerlo aquí a mano.', 'Drag any file onto the island to keep it handy here.'))])
+  else fillList(box, files.map((f, i) => fileItem(f, fresh && i === 0)))
+  const list = $('p-clip-list')
+  if (!enabled) fillList(list, [note(t('Activa el portapapeles inteligente en Ajustes para ver aquí lo que copias.', 'Turn on the smart clipboard in Settings to see what you copy here.'))])
+  else if (!clips.length) fillList(list, [note(t('Todavía no has copiado nada.', "You haven't copied anything yet."))])
+  else fillList(list, clips.map(clipItem))
+}
+
+function shake(el: HTMLElement): void {
+  el.classList.remove('is-error')
+  void el.offsetWidth
+  el.classList.add('is-error')
+}
+
+const EXT_COLORS: Record<string, string> = {
+  pdf: '#e5484d', doc: '#2b6cd4', docx: '#2b6cd4', xls: '#1f8a4c', xlsx: '#1f8a4c', csv: '#1f8a4c', ppt: '#e8743c', pptx: '#e8743c',
+  zip: '#a3792c', rar: '#a3792c', '7z': '#a3792c', mp3: '#c2489b', wav: '#c2489b', mp4: '#7c4dff', mov: '#7c4dff', png: '#2f9e6e', jpg: '#2f9e6e', jpeg: '#2f9e6e'
+}
+
+function fileItem(file: PanelDrawerFile, fresh: boolean): HTMLButtonElement {
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.className = 'p-file' + (fresh ? ' is-new' : '') + (file.missing ? ' is-missing' : '')
+  button.title = file.missing
+    ? t(`${file.name}: ya no está donde estaba`, `${file.name}: it's no longer where it was`)
+    : t(`${file.name}: tócalo para abrirlo o arrástralo a otro sitio`, `${file.name}: click to open it or drag it somewhere`)
+  const ico = document.createElement('span')
+  ico.className = 'p-fico'
+  const ext = /\.([a-z0-9]{1,5})$/i.exec(file.name)?.[1].toLowerCase() ?? ''
+  if (file.icon) {
+    ico.classList.add(/^data:image\/(png|jpeg)/.test(file.icon) && ['png', 'jpg', 'jpeg', 'gif', 'bmp', 'webp', 'heic'].includes(ext) ? 'is-thumb' : 'is-icon')
+    ico.style.backgroundImage = `url("${file.icon}")`
+  } else if (file.folder) {
+    ico.classList.add('is-folder')
+    ico.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4.2l2 2h8.8A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z" /></svg>'
+  } else {
+    ico.style.setProperty('--c', EXT_COLORS[ext] ?? '#3a3d46')
+    ico.textContent = (ext || '?').toUpperCase().slice(0, 4)
   }
-  if (!clips.length) {
-    fillList(list, [note(t('Todavía no has copiado nada.', "You haven't copied anything yet."))])
-    return
-  }
-  fillList(list, clips.map(clipItem))
+  const name = document.createElement('small')
+  name.textContent = file.name
+  const x = document.createElement('span')
+  x.className = 'p-fx'
+  x.textContent = '×'
+  x.title = t('Quitar del cajón (el archivo no se borra)', 'Remove from the drawer (the file is not deleted)')
+  x.addEventListener('click', async (e) => {
+    e.stopPropagation()
+    await api.panelAction({ kind: 'drawer-remove', id: file.id })
+    void loadDrawer()
+  })
+  button.append(ico, name, x)
+  if (file.missing) return button
+  button.draggable = true
+  button.addEventListener('dragstart', (e) => {
+    // Lo arrastra Windows (como desde el Explorador), no la página.
+    e.preventDefault()
+    draggingOut = true
+    void api.drawerDrag(file.id).finally(() => {
+      draggingOut = false
+    })
+  })
+  button.addEventListener('click', () => {
+    void api.panelAction({ kind: 'drawer-open', id: file.id }).then((r) => {
+      if (r === null && open) shake(button)
+    })
+  })
+  return button
 }
 
 function clipItem(clip: PanelClip): HTMLButtonElement {
@@ -773,8 +859,8 @@ function clipItem(clip: PanelClip): HTMLButtonElement {
 }
 
 $('p-clip-clear').addEventListener('click', async () => {
-  await api.panelAction({ kind: 'clip-clear' })
-  void loadClips()
+  await api.panelAction({ kind: 'drawer-clear' })
+  void loadDrawer()
 })
 
 export function initPanel(d: PanelDeps): void {
